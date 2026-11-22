@@ -81,6 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 * The signal watcher started by `App::run` and `Client::connect` kept running
   after its token was cancelled another way (`ShutdownHandle`,
   `Client::disconnect`) (#178).
+* A notification handler registered after `Client::connect` (`subscribe`,
+  `on_tools_changed` and the other helpers) was never called unless `tracing`
+  was on (#180).
 * A tracing event on the `progress` target without a `token` or a numeric
   `value` panicked in the notification layer. It now sends nothing; a
   non-numeric `total` is left out (#137).

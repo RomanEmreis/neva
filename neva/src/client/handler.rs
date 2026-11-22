@@ -76,7 +76,7 @@ pub(super) struct RequestHandler {
     elicitation_handler: Option<ElicitationHandler>,
 
     /// Represents a hash map of notification handlers
-    notification_handler: Option<Arc<NotificationsHandler>>,
+    notification_handler: Arc<NotificationsHandler>,
 
     /// Task tracker for client-hosted tasks (legacy server->client requests).
     #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
@@ -209,9 +209,14 @@ impl Drop for Abandon {
 
 impl RequestHandler {
     /// Creates a new [`RequestHandler`]
+    ///
+    /// `notification_handler` is passed in, not read from `options` like the
+    /// other handlers: it has to be the map `Client::subscribe` writes to, which
+    /// `connect` creates and keeps in the options.
     pub(super) fn new(
         transport: TransportProto,
         options: &McpOptions,
+        notification_handler: Arc<NotificationsHandler>,
         token: CancellationToken,
     ) -> Self {
         let (tx, rx) = transport.split();
@@ -225,7 +230,7 @@ impl RequestHandler {
             token,
             sampling_handler: options.sampling_handler.clone(),
             elicitation_handler: options.elicitation_handler.clone(),
-            notification_handler: options.notification_handler.clone(),
+            notification_handler,
             #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
             tasks: Arc::new(TaskTracker::new()),
             #[cfg(not(feature = "legacy-spec"))]
@@ -589,24 +594,21 @@ const NOTIFICATION_QUEUE: usize = 1024;
 /// progress, a log -- so they queue, and the next waits for the one before it.
 /// The answers to calls do not queue behind them, so a call can return before
 /// a handler has run for a notification that arrived ahead of its answer.
-enum Notifications {
-    /// No handler is subscribed: a notification is traced, if anything.
-    Unhandled,
-    /// The queue in front of the delivery task.
-    Queued(tokio::sync::mpsc::Sender<Notification>),
-}
+///
+/// Holds the queue in front of the delivery task.
+struct Notifications(tokio::sync::mpsc::Sender<Notification>);
 
 impl Notifications {
-    /// Starts the delivery task, when there is a handler to deliver to.
+    /// Starts the delivery task.
+    ///
+    /// It starts whether or not anything is subscribed yet: a handler
+    /// subscribed after `connect` goes into the same map and has to see what
+    /// arrives from then on (#180).
     ///
     /// The task stops on `token` between two notifications, as the receive
     /// loop does between two messages: the handler running then finishes, and
     /// what is still queued is dropped.
-    fn start(handler: Option<Arc<NotificationsHandler>>, token: CancellationToken) -> Self {
-        let Some(handler) = handler else {
-            return Self::Unhandled;
-        };
-
+    fn start(handler: Arc<NotificationsHandler>, token: CancellationToken) -> Self {
         let (queue, mut queued) = tokio::sync::mpsc::channel(NOTIFICATION_QUEUE);
         tokio::spawn(async move {
             loop {
@@ -622,31 +624,21 @@ impl Notifications {
             }
         });
 
-        Self::Queued(queue)
+        Self(queue)
     }
 
-    /// Queues `notification` for its handler, or traces it when there is none.
+    /// Queues `notification` for its handler.
     ///
     /// Waits only while the queue is full, and not past `token`: a notification
     /// for a client that is going away is dropped.
     async fn deliver(&self, notification: Notification, token: &CancellationToken) {
-        match self {
-            Self::Unhandled => {
-                #[cfg(feature = "tracing")]
-                notification.write();
-                #[cfg(not(feature = "tracing"))]
-                drop(notification);
-            }
-            Self::Queued(queue) => {
-                tokio::select! {
-                    biased;
-                    _ = token.cancelled() => {}
-                    // An error is a delivery task that is gone: cancelled, or
-                    // ended by a handler that panicked. Either way there is no
-                    // one left to deliver to.
-                    _ = queue.send(notification) => {}
-                }
-            }
+        tokio::select! {
+            biased;
+            _ = token.cancelled() => {}
+            // An error is a delivery task that is gone: cancelled, or ended by
+            // a handler that panicked. Either way there is no one left to
+            // deliver to.
+            _ = self.0.send(notification) => {}
         }
     }
 }
@@ -1223,6 +1215,7 @@ mod tests {
         let handler = RequestHandler::new(
             TransportProto::HttpClient(Box::default()),
             &McpOptions::default(),
+            Arc::default(),
             token.clone(),
         );
 
@@ -1310,6 +1303,7 @@ mod tests {
             let handler = RequestHandler::new(
                 TransportProto::StdioClient(transport),
                 options,
+                options.notification_handler.clone().unwrap_or_default(),
                 token.clone(),
             );
             Self {
