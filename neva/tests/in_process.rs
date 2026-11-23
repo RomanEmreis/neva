@@ -127,7 +127,6 @@ async fn a_subscription_delivers_and_ends_gracefully() {
         Ok::<_, Error>("grown".to_string())
     });
 
-    // Registered on the `Client` before `connect_with`.
     let seen = Arc::new(AtomicUsize::new(0));
     let counter = seen.clone();
     let mut handlers = Client::new().with_options(|opt| opt.with_timeout(Duration::from_secs(5)));

@@ -237,6 +237,74 @@ mod listen_rejection_tests {
         let _ = stream.write_all(resp.as_bytes()).await;
     }
 
+    /// Answers `server/discover`, acknowledges exactly what was asked for
+    /// (tools only), then sends one notification tagged with the
+    /// subscription: `method`, inside that filter or outside it.
+    async fn serve_ack_then(listener: TcpListener, method: &'static str) {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                loop {
+                    let Some((_head, body)) = read_request(&mut stream).await else {
+                        return;
+                    };
+                    let msg: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                    let id = msg.get("id").cloned().unwrap_or(serde_json::Value::Null);
+                    let requested = msg
+                        .get("method")
+                        .and_then(|m| m.as_str())
+                        .unwrap_or_default();
+
+                    if requested == crate::commands::DISCOVER {
+                        let reply = serde_json::json!({
+                            "jsonrpc": "2.0", "id": id,
+                            "result": {
+                                "supportedVersions": [crate::LATEST_PROTOCOL_VERSION],
+                                "capabilities": {
+                                    "tools": { "listChanged": true },
+                                    "prompts": { "listChanged": true }
+                                }
+                            }
+                        });
+                        write_json(&mut stream, &reply.to_string()).await;
+                        continue;
+                    }
+
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\n";
+                    let _ = stream.write_all(head.as_bytes()).await;
+
+                    // A correct acknowledgment: tools only, exactly as asked.
+                    let ack = serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "method": "notifications/subscriptions/acknowledged",
+                        "params": {
+                            "notifications": { "toolsListChanged": true },
+                            "_meta": { crate::types::SUBSCRIPTION_ID_KEY: id }
+                        }
+                    });
+                    let _ = stream
+                        .write_all(format!("data: {ack}\n\n").as_bytes())
+                        .await;
+
+                    // ...then the one notification.
+                    let notification = serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "method": method,
+                        "params": { "_meta": { crate::types::SUBSCRIPTION_ID_KEY: id } }
+                    });
+                    let _ = stream
+                        .write_all(format!("data: {notification}\n\n").as_bytes())
+                        .await;
+
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                    return;
+                }
+            });
+        }
+    }
+
     /// Answers `server/discover` normally, then rejects `subscriptions/listen`
     /// with a JSON-RPC error and never sends an acknowledgment.
     async fn serve_rejecting(listener: TcpListener) {
@@ -285,7 +353,10 @@ mod listen_rejection_tests {
     async fn cancelling_releases_the_request_slot() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(serve_offside_notification(listener));
+        tokio::spawn(serve_ack_then(
+            listener,
+            crate::types::prompt::commands::LIST_CHANGED,
+        ));
 
         let mut client = Client::new().with_options(|opt| {
             opt.with_http(|http| http.bind(addr.to_string()))
@@ -503,7 +574,10 @@ mod listen_rejection_tests {
     async fn cancelling_after_a_disconnect_reports_abrupt() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(serve_offside_notification(listener));
+        tokio::spawn(serve_ack_then(
+            listener,
+            crate::types::prompt::commands::LIST_CHANGED,
+        ));
 
         let mut client = Client::new().with_options(|opt| {
             opt.with_http(|http| http.bind(addr.to_string()))
@@ -537,7 +611,10 @@ mod listen_rejection_tests {
     async fn dropping_the_handle_releases_the_request_slot() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(serve_offside_notification(listener));
+        tokio::spawn(serve_ack_then(
+            listener,
+            crate::types::prompt::commands::LIST_CHANGED,
+        ));
 
         let mut client = Client::new().with_options(|opt| {
             opt.with_http(|http| http.bind(addr.to_string()))
@@ -563,73 +640,6 @@ mod listen_rejection_tests {
         );
     }
 
-    /// Acknowledges exactly what was asked for, then sends a tagged
-    /// notification of a category outside it.
-    async fn serve_offside_notification(listener: TcpListener) {
-        loop {
-            let Ok((mut stream, _)) = listener.accept().await else {
-                return;
-            };
-            tokio::spawn(async move {
-                loop {
-                    let Some((_head, body)) = read_request(&mut stream).await else {
-                        return;
-                    };
-                    let msg: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
-                    let id = msg.get("id").cloned().unwrap_or(serde_json::Value::Null);
-                    let method = msg
-                        .get("method")
-                        .and_then(|m| m.as_str())
-                        .unwrap_or_default();
-
-                    if method == crate::commands::DISCOVER {
-                        let reply = serde_json::json!({
-                            "jsonrpc": "2.0", "id": id,
-                            "result": {
-                                "supportedVersions": [crate::LATEST_PROTOCOL_VERSION],
-                                "capabilities": {
-                                    "tools": { "listChanged": true },
-                                    "prompts": { "listChanged": true }
-                                }
-                            }
-                        });
-                        write_json(&mut stream, &reply.to_string()).await;
-                        continue;
-                    }
-
-                    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\n";
-                    let _ = stream.write_all(head.as_bytes()).await;
-
-                    // A correct acknowledgment: tools only, exactly as asked.
-                    let ack = serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "method": "notifications/subscriptions/acknowledged",
-                        "params": {
-                            "notifications": { "toolsListChanged": true },
-                            "_meta": { crate::types::SUBSCRIPTION_ID_KEY: id }
-                        }
-                    });
-                    let _ = stream
-                        .write_all(format!("data: {ack}\n\n").as_bytes())
-                        .await;
-
-                    // ...then a category the filter never selected.
-                    let offside = serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "method": crate::types::prompt::commands::LIST_CHANGED,
-                        "params": { "_meta": { crate::types::SUBSCRIPTION_ID_KEY: id } }
-                    });
-                    let _ = stream
-                        .write_all(format!("data: {offside}\n\n").as_bytes())
-                        .await;
-
-                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                    return;
-                }
-            });
-        }
-    }
-
     /// A valid acknowledgment is a promise about the whole stream, not just its
     /// first message. A peer that keeps it and then sends an off-filter
     /// notification anyway must not reach the client's handlers -- they are
@@ -640,7 +650,10 @@ mod listen_rejection_tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(serve_offside_notification(listener));
+        tokio::spawn(serve_ack_then(
+            listener,
+            crate::types::prompt::commands::LIST_CHANGED,
+        ));
 
         let tools = Arc::new(AtomicUsize::new(0));
         let prompts = Arc::new(AtomicUsize::new(0));
@@ -1286,68 +1299,6 @@ mod listen_rejection_tests {
         );
     }
 
-    /// Answers `server/discover` normally, acknowledges the subscription, then
-    /// pushes one tagged notification inside the filter it acknowledged.
-    async fn serve_one_notification(listener: TcpListener) {
-        loop {
-            let Ok((mut stream, _)) = listener.accept().await else {
-                return;
-            };
-            tokio::spawn(async move {
-                loop {
-                    let Some((_head, body)) = read_request(&mut stream).await else {
-                        return;
-                    };
-                    let msg: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
-                    let id = msg.get("id").cloned().unwrap_or(serde_json::Value::Null);
-                    let method = msg
-                        .get("method")
-                        .and_then(|m| m.as_str())
-                        .unwrap_or_default();
-
-                    if method == crate::commands::DISCOVER {
-                        let reply = serde_json::json!({
-                            "jsonrpc": "2.0", "id": id,
-                            "result": {
-                                "supportedVersions": [crate::LATEST_PROTOCOL_VERSION],
-                                "capabilities": { "tools": { "listChanged": true } }
-                            }
-                        });
-                        write_json(&mut stream, &reply.to_string()).await;
-                        continue;
-                    }
-
-                    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\n";
-                    let _ = stream.write_all(head.as_bytes()).await;
-
-                    let ack = serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "method": "notifications/subscriptions/acknowledged",
-                        "params": {
-                            "notifications": { "toolsListChanged": true },
-                            "_meta": { crate::types::SUBSCRIPTION_ID_KEY: id }
-                        }
-                    });
-                    let _ = stream
-                        .write_all(format!("data: {ack}\n\n").as_bytes())
-                        .await;
-
-                    let changed = serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "method": crate::types::tool::commands::LIST_CHANGED,
-                        "params": { "_meta": { crate::types::SUBSCRIPTION_ID_KEY: id } }
-                    });
-                    let _ = stream
-                        .write_all(format!("data: {changed}\n\n").as_bytes())
-                        .await;
-
-                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                    return;
-                }
-            });
-        }
-    }
-
     /// `on_tools_changed` and the other capability-gated helpers can only be
     /// called after `connect`, which discovers the capabilities they assert
     /// on. A handler registered then has to reach the running client whether
@@ -1360,7 +1311,10 @@ mod listen_rejection_tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(serve_one_notification(listener));
+        tokio::spawn(serve_ack_then(
+            listener,
+            crate::types::tool::commands::LIST_CHANGED,
+        ));
 
         let tools = Arc::new(AtomicUsize::new(0));
         let seen = tools.clone();

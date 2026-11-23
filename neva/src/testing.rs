@@ -35,8 +35,9 @@
 //! [`Client`]. Configure one and hand it to [`TestClient::connect_with`]; the
 //! transport of the client you pass is replaced.
 //!
-//! Handlers belong on that `Client`, before `connect_with`: the running client
-//! takes them when it connects.
+//! Under `legacy-spec`, the handlers for server-initiated sampling and
+//! elicitation belong on that `Client`, before `connect_with`: the running
+//! client takes them when it connects.
 //!
 //! ```
 //! # #[cfg(not(feature = "legacy-spec"))]
