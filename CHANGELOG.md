@@ -45,8 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   its own `svir` dependency to 0.2 (whose `tls` feature is now `tls-ring`).
 * volga 0.15: `neva::auth`'s `DecodingKey`, `Algorithm`, `Authorizer`,
   `AuthClaims` and `ClaimsDerive` are volga 0.15's.
-  `AuthConfig::set_decoding_key` with an empty secret panics, as volga's
-  `DecodingKey::from_secret` does.
+  `AuthConfig::set_decoding_key` with an empty secret fails the server start:
+  the server logs the error and stops, as for the other auth configuration
+  errors (#186). `DecodingKey::from_secret` panics on one;
+  `DecodingKey::try_from_secret` returns the error.
 
 ### Fixed
 * The signal watcher that `App::run` and `Client::connect` start ends when the
