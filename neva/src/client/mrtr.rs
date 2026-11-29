@@ -42,8 +42,14 @@ impl Client {
     pub(super) async fn run_with_mrtr(&self, req: Request) -> Result<Response, Error> {
         let max_rounds = self.options.max_mrtr_rounds;
         let method = req.method.clone();
-        let original_params = req.params.clone();
         let mrtr_method = shared::is_mrtr_method(method.as_str());
+        // What a re-issued round starts from. Only a method that can be asked
+        // for input is ever re-issued, so only that one pays for the copy.
+        let original_params = if mrtr_method {
+            req.params.clone()
+        } else {
+            None
+        };
 
         let mut req = req;
         self.apply_client_meta(&mut req, None, None);
@@ -286,7 +292,13 @@ impl Client {
             match envelope {
                 MessageEnvelope::Request(req) => slots.push(Slot::Pending {
                     method: req.method.clone(),
-                    original_params: req.params.clone(),
+                    // As for a single request: only a method that can be
+                    // asked for input is re-issued, and needs its params kept.
+                    original_params: if shared::is_mrtr_method(req.method.as_str()) {
+                        req.params.clone()
+                    } else {
+                        None
+                    },
                     req: Some(req),
                 }),
                 other => extras.push(other),
@@ -348,13 +360,13 @@ impl Client {
             for (slot_i, resp) in round_slots.into_iter().zip(responses) {
                 let resp = resp?;
                 self.record_server_info(&resp);
-                let (method, original_params) = match &slots[slot_i] {
-                    Slot::Pending {
-                        method,
-                        original_params,
-                        ..
-                    } => (method.clone(), original_params.clone()),
-                    Slot::Done(_) => unreachable!("a round slot is always pending"),
+                let Slot::Pending {
+                    method,
+                    original_params,
+                    ..
+                } = &slots[slot_i]
+                else {
+                    unreachable!("a round slot is always pending")
                 };
 
                 let is_input_required = shared::is_mrtr_method(method.as_str())
@@ -364,6 +376,10 @@ impl Client {
                     slots[slot_i] = Slot::Done(resp);
                     continue;
                 }
+
+                // Copied only for a round that is re-issued: the slot keeps
+                // its own for the next one.
+                let (method, original_params) = (method.clone(), original_params.clone());
 
                 let ir = match &resp {
                     Response::Ok(ok) => serde_json::from_value::<

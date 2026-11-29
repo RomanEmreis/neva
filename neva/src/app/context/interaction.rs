@@ -444,7 +444,7 @@ mod client_extension_tests {
             headers: HeaderMap::new(),
             #[cfg(feature = "http-server")]
             claims: None,
-            pending: RequestQueue::new(Duration::from_secs(5)),
+            pending: RequestQueue::new(),
             sender: TransportProtoSender::None,
             options: McpOptions::default().into_runtime(),
             timeout: Duration::from_secs(5),

@@ -172,7 +172,7 @@ mod subscription_sink_tests {
             session_id,
             headers: HeaderMap::new(),
             claims: None,
-            pending: RequestQueue::new(Duration::from_secs(5)),
+            pending: RequestQueue::new(),
             sender: TransportProtoSender::None,
             options: Arc::new(McpOptions::default()),
             timeout: Duration::from_secs(5),

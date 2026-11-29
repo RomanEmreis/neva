@@ -223,9 +223,8 @@ impl ServerRuntime {
         #[cfg(feature = "di")] container: Container,
     ) -> Self {
         let middlewares = options.middlewares.take();
-        let request_timeout = options.request_timeout;
         Self {
-            pending: RequestQueue::new(request_timeout),
+            pending: RequestQueue::new(),
             handlers: Arc::new(handlers),
             options: options.into_runtime(),
             mw_start: middlewares.and_then(|mw| mw.compose()),
@@ -428,17 +427,15 @@ impl Context {
                 id = id.concat(session_id.into());
             }
 
-            let receiver = self.pending.push(&id);
+            // Released however the wait ends, this future being dropped
+            // included.
+            let (receiver, _slot) = self.pending.push_guarded(&id);
 
             self.options.tasks.set_result(&task_id, params);
             self.options.tasks.require_input(&task_id);
 
             let resp = match timeout(self.timeout, receiver).await {
-                Ok(Ok(crate::shared::PendingResponse::Response(resp))) => resp,
-                Ok(Ok(crate::shared::PendingResponse::Timeout)) => {
-                    self.options.tasks.fail(&task_id);
-                    return Err(Error::new(ErrorCode::Timeout, "Request timed out"));
-                }
+                Ok(Ok(resp)) => resp,
                 Ok(Err(_)) => {
                     self.options.tasks.fail(&task_id);
                     return Err(Error::new(
@@ -447,7 +444,6 @@ impl Context {
                     ));
                 }
                 Err(_) => {
-                    _ = self.pending.pop(&id);
                     self.options.tasks.fail(&task_id);
                     return Err(Error::new(ErrorCode::Timeout, "Request timed out"));
                 }
@@ -634,26 +630,18 @@ impl Context {
         }
 
         let id = req.full_id();
-        let receiver = self.pending.push(&id);
-        if let Err(err) = self.sender.send(req.into()).await {
-            let _ = self.pending.pop(&id);
-            return Err(err);
-        }
-        self.pending.activate(&id);
+        // Released however the wait ends: a failed send, the timeout, or this
+        // future being dropped -- a handler cancelled mid-request, say.
+        let (receiver, _slot) = self.pending.push_guarded(&id);
+        self.sender.send(req.into()).await?;
 
         match timeout(self.timeout, receiver).await {
-            Ok(Ok(crate::shared::PendingResponse::Response(resp))) => Ok(resp),
-            Ok(Ok(crate::shared::PendingResponse::Timeout)) => {
-                Err(Error::new(ErrorCode::Timeout, "Request timed out"))
-            }
+            Ok(Ok(resp)) => Ok(resp),
             Ok(Err(_)) => Err(Error::new(
                 ErrorCode::InternalError,
                 "Response channel closed",
             )),
-            Err(_) => {
-                _ = self.pending.pop(&id);
-                Err(Error::new(ErrorCode::Timeout, "Request timed out"))
-            }
+            Err(_) => Err(Error::new(ErrorCode::Timeout, "Request timed out")),
         }
     }
 

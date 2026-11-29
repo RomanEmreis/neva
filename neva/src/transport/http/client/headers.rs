@@ -80,8 +80,10 @@ pub(super) fn param_headers(
         return Vec::new();
     };
 
-    let args = params.get("arguments").cloned().unwrap_or_default();
-    registry.mirrored(&req.id(), name, &args)
+    // Read in place: only a few scalars of the arguments end up in headers.
+    let null = serde_json::Value::Null;
+    let args = params.get("arguments").unwrap_or(&null);
+    registry.mirrored(&req.id(), name, args)
 }
 
 /// The `Mcp-Param-*` headers a request mirrors -- read once per exchange.

@@ -31,6 +31,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 * A stdio server writes its stdout from a thread of its own instead of
   through tokio's blocking pool (#138). 20,000 `tools/list` round trips cost
   the server 0.50 s of CPU instead of 0.95 s.
+* The client's receive loop no longer awaits handlers: notifications reach
+  their handlers in order, from a task of their own, and each server request is
+  answered on a task of its own (#139). A call can return before the handler
+  has run for a notification that arrived ahead of its answer.
+* A pending client request is timed by its own wait alone. The deadline queue
+  every answer locked, and the periodic sweep of it, are gone (#139).
+* Fewer copies per client call (#139): a method other than `tools/call`,
+  `prompts/get` and `resources/read` no longer copies its params for an MRTR
+  round, a batched request copies them only for a round that is re-issued, and
+  the `Mcp-Param-*` headers and `Tool::validate` read the arguments and the
+  output schema in place.
 * What `next(ctx)` returns to a middleware once the request is answered is a
   placeholder with the request's id and a `null` result. It is not sent.
 * Under 2026-07-28 the per-`POST` correlation id is a process-unique counter
@@ -55,7 +66,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   errors (#186). `DecodingKey::from_secret` panics on one;
   `DecodingKey::try_from_secret` returns the error.
 
+### Deprecated
+* `spawn_fair!` and `shared::mt::yield_fair`, which neva no longer uses: use
+  `tokio::spawn` and `tokio::task::yield_now` (#139).
+
 ### Fixed
+* A slow notification handler, or a server request whose handler waits, no
+  longer holds up the answers to the client's other calls. Behind one slow
+  enough, those calls timed out with their answers already received (#139).
+* The HTTP client sends a request without yielding first, and on Windows
+  without first sleeping for a timer tick, which held a client there to about
+  60 requests a second (#139).
 * A build with `di` and without `server` did not compile.
 * The signal watcher that `App::run` and `Client::connect` start ends when the
   token it watches is cancelled another way (a `ShutdownHandle`,

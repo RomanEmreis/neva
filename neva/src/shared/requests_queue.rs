@@ -2,121 +2,40 @@
 
 use crate::types::{RequestId, Response};
 use dashmap::DashMap;
-use std::{
-    cmp::Ordering,
-    collections::BinaryHeap,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering as AtomicOrdering},
-    },
-    time::{Duration, Instant},
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
 };
 use tokio::sync::oneshot;
-use tokio_util::sync::CancellationToken;
 
-const DEFAULT_REQUEST_TTL: Duration = Duration::from_secs(10);
-
-/// The shortest period [`RequestQueue::sweep_period`] gives.
-#[cfg(feature = "client")]
-const MIN_SWEEP_PERIOD: Duration = Duration::from_millis(100);
-
-/// Result sent through the internal pending-request channel.
-///
-/// This stays as an explicit enum instead of `Option<Response>` so the timeout
-/// path is self-describing at the type level. The `Response` variant is large,
-/// but this is the hot path and boxing would add a heap allocation to every
-/// successful request; keep the full response inline and allow the size
-/// difference intentionally.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug)]
-pub(crate) enum PendingResponse {
-    /// A regular JSON-RPC response received from the peer.
-    ///
-    /// The inner `Response` is read by the client handler and by the server's
-    /// `Context::send_request`; the latter is unused under the stateless 2026-07-28, so
-    /// in a 2026-07-28 server build without the client this field is only written.
-    #[cfg_attr(not(feature = "legacy-spec"), allow(dead_code))]
-    Response(Response),
-    /// A locally generated timeout for an expired pending request.
-    Timeout,
-}
-
-impl PendingResponse {
-    #[inline]
-    #[cfg(test)]
-    fn matches_timeout(&self) -> bool {
-        matches!(self, Self::Timeout)
-    }
-}
-
-/// Represents a request handle
+/// Represents a request handle: where the response to one request goes.
 pub(crate) struct RequestHandle {
-    sender: oneshot::Sender<PendingResponse>,
-    _cancellation_token: CancellationToken,
-    expires_at: Option<Instant>,
+    sender: oneshot::Sender<Response>,
+    /// Which push made this slot, so a guard releases its own slot and never a
+    /// later one under the same id.
+    slot: u64,
 }
 
 /// Represents a request tracking "queue" that holds a hash map of [`oneshot::Sender`] for requests
 /// that are awaiting responses.
-#[derive(Clone)]
+///
+/// It keeps no deadlines. Whoever waits on a slot bounds the wait itself, with
+/// `tokio::time::timeout`, and releases the slot however the wait ends: through
+/// the [`QueuedRequestGuard`] that [`Self::push_guarded`] hands out, or by
+/// [`Self::pop`] for a slot that outlives the call that opened it (a
+/// subscription's). A deadline kept here as well tracked every request's
+/// timeout twice, behind a lock every answer took (#139).
+#[derive(Clone, Default)]
 pub(crate) struct RequestQueue {
     pending: Arc<DashMap<RequestId, RequestHandle>>,
-    expirations: Arc<Mutex<BinaryHeap<RequestExpiry>>>,
-    // `next_expiry_seq` / `ttl` drive the TTL countdown started by `activate`,
-    // which only runs for outbound requests (client, or legacy server callbacks).
-    // A 2026-07-28 server build without the client never activates, leaving them unread.
-    #[cfg_attr(not(feature = "legacy-spec"), allow(dead_code))]
-    next_expiry_seq: Arc<AtomicU64>,
-    #[cfg_attr(not(feature = "legacy-spec"), allow(dead_code))]
-    ttl: Duration,
-}
-
-struct RequestExpiry {
-    expires_at: Instant,
-    sequence: u64,
-    id: RequestId,
-}
-
-impl PartialEq for RequestExpiry {
-    #[inline]
-    fn eq(&self, other: &Self) -> bool {
-        self.expires_at == other.expires_at && self.sequence == other.sequence
-    }
-}
-
-impl Eq for RequestExpiry {}
-
-impl PartialOrd for RequestExpiry {
-    #[inline]
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for RequestExpiry {
-    #[inline]
-    fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .expires_at
-            .cmp(&self.expires_at)
-            .then_with(|| other.sequence.cmp(&self.sequence))
-    }
+    /// Numbers the slots, see [`RequestHandle::slot`].
+    next_slot: Arc<AtomicU64>,
 }
 
 impl RequestHandle {
-    /// Creates a new [`RequestHandle`]
-    #[cfg_attr(not(feature = "legacy-spec"), allow(dead_code))]
-    pub(super) fn new(sender: oneshot::Sender<PendingResponse>, ttl: Duration) -> Self {
-        Self {
-            sender,
-            _cancellation_token: CancellationToken::new(),
-            expires_at: (!ttl.is_zero()).then_some(Instant::now() + ttl),
-        }
-    }
-
-    /// Sends a [`Response`] to MCP server
+    /// Sends a [`Response`] to whoever waits for it
     pub(crate) fn send(self, resp: Response) {
-        match self.sender.send(PendingResponse::Response(resp)) {
+        match self.sender.send(resp) {
             Ok(_) => (),
             Err(_err) => {
                 #[cfg(feature = "tracing")]
@@ -128,150 +47,74 @@ impl RequestHandle {
             }
         };
     }
-
-    /// Completes the pending request with a timeout response.
-    #[inline]
-    pub(crate) fn send_timeout(self) {
-        match self.sender.send(PendingResponse::Timeout) {
-            Ok(_) => (),
-            Err(_err) => {
-                #[cfg(feature = "tracing")]
-                tracing::error!(
-                    logger = "neva",
-                    "Request handler failed to send timeout response: {:?}",
-                    _err
-                );
-            }
-        };
-    }
 }
 
 impl RequestQueue {
-    /// Creates a new [`RequestQueue`] with the given entry TTL.
+    /// Creates a new, empty [`RequestQueue`].
     #[inline]
-    pub(crate) fn new(ttl: Duration) -> Self {
-        Self {
-            pending: Arc::new(DashMap::new()),
-            expirations: Arc::new(Mutex::new(BinaryHeap::new())),
-            next_expiry_seq: Arc::new(AtomicU64::new(0)),
-            ttl,
-        }
+    pub(crate) fn new() -> Self {
+        Self::default()
     }
 
     /// Pushes a request with [`RequestId`] to the "queue"
     /// and returns a [`oneshot::Receiver`] for the response.
     ///
-    /// Outbound-request path (client, or legacy server callbacks); unused by an
-    /// 2026-07-28 server build without the client.
+    /// The slot stays until it is completed or released: prefer
+    /// [`Self::push_guarded`] for any wait that can end without an answer.
+    /// What takes one is a `subscriptions/listen`, whose slot outlives the
+    /// call that opened it and is released by the subscription.
     #[inline]
-    #[cfg_attr(not(feature = "legacy-spec"), allow(dead_code))]
-    pub(crate) fn push(&self, id: &RequestId) -> oneshot::Receiver<PendingResponse> {
+    #[cfg(any(test, all(feature = "client", not(feature = "legacy-spec"))))]
+    pub(crate) fn push(&self, id: &RequestId) -> oneshot::Receiver<Response> {
+        self.push_slot(id).0
+    }
+
+    /// [`Self::push`], and the number of the slot it made.
+    #[inline]
+    fn push_slot(&self, id: &RequestId) -> (oneshot::Receiver<Response>, u64) {
         let (sender, receiver) = oneshot::channel();
-        let mut handle = RequestHandle::new(sender, self.ttl);
-        handle.expires_at = None;
-        self.pending.insert(id.clone(), handle);
-        receiver
+        let slot = self.next_slot.fetch_add(1, Ordering::Relaxed);
+        self.pending
+            .insert(id.clone(), RequestHandle { sender, slot });
+        (receiver, slot)
     }
 
     /// [`Self::push`], plus a guard that releases the slot however the wait for
     /// its response ends.
     ///
-    /// The client generates every id it sends, a batch's included, so an id
-    /// is never in two slots at once and the guard can release by id.
-    #[cfg(feature = "client")]
+    /// The guard releases the slot this call made and no other. The client
+    /// generates every id it sends, a batch's included, and a server's own
+    /// requests carry fresh UUIDs, so for them an id is never in two slots at
+    /// once. A task-augmented legacy `elicit` waits under its task's id,
+    /// though, and two of them for one task share it: the guard of the first
+    /// must not release the slot of the second.
     #[inline]
+    #[cfg_attr(not(feature = "legacy-spec"), allow(dead_code))]
     pub(crate) fn push_guarded(
         &self,
         id: &RequestId,
-    ) -> (oneshot::Receiver<PendingResponse>, QueuedRequestGuard<'_>) {
-        let receiver = self.push(id);
+    ) -> (oneshot::Receiver<Response>, QueuedRequestGuard<'_>) {
+        let (receiver, slot) = self.push_slot(id);
         (
             receiver,
             QueuedRequestGuard {
                 pending: &self.pending,
                 id: id.clone(),
+                slot,
             },
         )
-    }
-
-    /// Starts the TTL countdown for a queued request after it has been sent.
-    ///
-    /// Companion to [`Self::push`]; see it for why this is unused by a 2026-07-28
-    /// server build without the client.
-    #[inline]
-    #[cfg_attr(not(feature = "legacy-spec"), allow(dead_code))]
-    pub(crate) fn activate(&self, id: &RequestId) {
-        if let Some(mut handle) = self.pending.get_mut(id) {
-            let Some(expires_at) = (!self.ttl.is_zero()).then_some(Instant::now() + self.ttl)
-            else {
-                handle.expires_at = None;
-                return;
-            };
-
-            handle.expires_at = Some(expires_at);
-            drop(handle);
-
-            let sequence = self.next_expiry_seq.fetch_add(1, AtomicOrdering::Relaxed);
-            if let Ok(mut expirations) = self.expirations.lock() {
-                expirations.push(RequestExpiry {
-                    expires_at,
-                    sequence,
-                    id: id.clone(),
-                });
-            }
-        }
-
-        self.cleanup_expired();
     }
 
     /// Pops the [`RequestHandle`] by [`RequestId`] and removes it from the queue
     #[inline]
     pub(crate) fn pop(&self, id: &RequestId) -> Option<RequestHandle> {
-        if self.is_expired(id) {
-            if let Some((_, handle)) = self.pending.remove(id) {
-                handle.send_timeout();
-            }
-            return None;
-        }
-
         self.pending.remove(id).map(|(_, handle)| handle)
-    }
-
-    /// Times out every slot past its deadline, and drops the deadlines that
-    /// have passed.
-    ///
-    /// Sending and answering sweep as they go. This is for a connected client
-    /// that does neither for a while, which would otherwise keep every passed
-    /// deadline until its next request.
-    #[cfg(feature = "client")]
-    #[inline]
-    pub(crate) fn sweep(&self) {
-        self.cleanup_expired();
-    }
-
-    /// How often a connected client runs [`Self::sweep`]: once per TTL, and
-    /// never faster than [`MIN_SWEEP_PERIOD`], which a zero TTL would otherwise
-    /// ask for.
-    #[cfg(feature = "client")]
-    #[inline]
-    pub(crate) fn sweep_period(&self) -> Duration {
-        self.ttl.max(MIN_SWEEP_PERIOD)
-    }
-
-    /// How many deadlines are still scheduled, the passed ones included.
-    #[inline]
-    #[cfg(test)]
-    #[allow(dead_code)]
-    pub(crate) fn scheduled(&self) -> usize {
-        self.expirations
-            .lock()
-            .map_or(0, |expirations| expirations.len())
     }
 
     /// Returns how many requests are currently queued.
     ///
-    /// Slots for long-lived requests (`subscriptions/listen`) carry no TTL, so
-    /// nothing sweeps them: whoever gives up on one has to release it. This is
+    /// Slots for long-lived requests (`subscriptions/listen`) carry no
+    /// deadline, so nothing releases them but whoever gives up on one. This is
     /// how the tests hold that contract.
     #[inline]
     // Its callers are the subscription tests, which the legacy profile compiles
@@ -285,71 +128,24 @@ impl RequestQueue {
     /// Drops every queued request, closing the receiver each one is awaited on.
     ///
     /// For when no response can arrive any more -- the receive loop has stopped
-    /// because the transport is gone. Waiting out the TTL would be pointless
-    /// for ordinary requests and endless for a `subscriptions/listen` slot,
-    /// which has no TTL at all: its holder would await a stream end that is
-    /// never coming.
+    /// because the transport is gone. Waiting out the timeout would be
+    /// pointless for ordinary requests and endless for a `subscriptions/listen`
+    /// slot, which has none: its holder would await a stream end that is never
+    /// coming.
     #[inline]
     // Its only caller is the client's receive loop; a server-only build has no
     // receive loop to stop.
     #[cfg_attr(not(feature = "client"), allow(dead_code))]
     pub(crate) fn abandon_all(&self) {
         self.pending.clear();
-        if let Ok(mut expirations) = self.expirations.lock() {
-            expirations.clear();
-        }
     }
 
     /// Takes a [`Response`] and completes the request if it's still pending
     #[inline]
     pub(crate) fn complete(&self, resp: Response) {
-        self.cleanup_expired();
-
-        if let Some(sender) = self.pop(&resp.full_id()) {
-            sender.send(resp)
+        if let Some(handle) = self.pop(&resp.full_id()) {
+            handle.send(resp)
         }
-    }
-
-    #[inline]
-    fn cleanup_expired(&self) {
-        let now = Instant::now();
-        let mut expired = Vec::new();
-
-        if let Ok(mut expirations) = self.expirations.lock() {
-            while expirations
-                .peek()
-                .is_some_and(|entry| entry.expires_at <= now)
-            {
-                let entry = expirations.pop().expect("peeked entry must exist");
-                expired.push((entry.id, entry.expires_at));
-            }
-        }
-
-        for (id, expires_at) in expired {
-            let should_remove = self
-                .pending
-                .get(&id)
-                .is_some_and(|handle| handle.expires_at == Some(expires_at));
-
-            if should_remove && let Some((_, handle)) = self.pending.remove(&id) {
-                handle.send_timeout();
-            }
-        }
-    }
-
-    #[inline]
-    fn is_expired(&self, id: &RequestId) -> bool {
-        self.pending
-            .get(id)
-            .and_then(|handle| handle.expires_at)
-            .is_some_and(|expires_at| expires_at <= Instant::now())
-    }
-}
-
-impl Default for RequestQueue {
-    #[inline]
-    fn default() -> Self {
-        Self::new(DEFAULT_REQUEST_TTL)
     }
 }
 
@@ -358,13 +154,14 @@ impl Default for RequestQueue {
 ///
 /// The wait can end without any of its own code running: a caller that drops
 /// the future (an outer `timeout`, a lost `select!` branch) stops it at its
-/// last suspension point. Without this the slot stays queued until the TTL
-/// sweep finds it -- and with requests sent concurrently over a shared client,
-/// a caller giving up on one is ordinary, not rare.
+/// last suspension point. Without this the slot would stay queued for good --
+/// the queue keeps no deadlines -- and with requests sent concurrently over a
+/// shared client, a caller giving up on one is ordinary, not rare.
 ///
-/// Releasing a slot the response already completed is a no-op. An answer that
-/// arrives after the slot is gone finds no waiter and is dropped: the id is
-/// never sent again, so it cannot reach another request.
+/// Releasing a slot the response already completed is a no-op, and so is
+/// releasing one a later push under the same id has replaced: that slot is
+/// someone else's wait. An answer that arrives after the slot is gone finds no
+/// waiter and is dropped.
 ///
 /// It borrows the queue's map for as long as the wait lasts and owns its id,
 /// so it can travel with whatever awaits the response: a batch hands each
@@ -376,26 +173,27 @@ impl Default for RequestQueue {
 /// POST-to-reply routes, which it fills itself and can hand over to a streamed
 /// body. This one guards an entry [`RequestQueue::push_guarded`] made and
 /// never transfers.
-#[cfg(feature = "client")]
 pub(crate) struct QueuedRequestGuard<'a> {
     pending: &'a DashMap<RequestId, RequestHandle>,
     id: RequestId,
+    slot: u64,
 }
 
-#[cfg(feature = "client")]
 impl QueuedRequestGuard<'_> {
     /// The id of the request whose slot this guards.
     #[inline]
+    #[cfg(feature = "client")]
     pub(crate) fn id(&self) -> &RequestId {
         &self.id
     }
 }
 
-#[cfg(feature = "client")]
 impl Drop for QueuedRequestGuard<'_> {
     #[inline]
     fn drop(&mut self) {
-        self.pending.remove(&self.id);
+        let slot = self.slot;
+        self.pending
+            .remove_if(&self.id, |_, handle| handle.slot == slot);
     }
 }
 
@@ -436,11 +234,10 @@ mod tests {
             unreachable!()
         };
 
-        let PendingResponse::Response(Response::Ok(actual)) =
-            timeout(Duration::from_secs(1), receiver)
-                .await
-                .expect("Receiver should complete")
-                .expect("Sender should send")
+        let Response::Ok(actual) = timeout(Duration::from_secs(1), receiver)
+            .await
+            .expect("Receiver should complete")
+            .expect("Sender should send")
         else {
             unreachable!()
         };
@@ -463,11 +260,10 @@ mod tests {
             unreachable!()
         };
 
-        let PendingResponse::Response(Response::Ok(actual)) =
-            timeout(Duration::from_secs(1), receiver)
-                .await
-                .expect("Should receive within timeout")
-                .expect("Should receive response")
+        let Response::Ok(actual) = timeout(Duration::from_secs(1), receiver)
+            .await
+            .expect("Should receive within timeout")
+            .expect("Should receive response")
         else {
             unreachable!()
         };
@@ -488,94 +284,79 @@ mod tests {
         // Nothing to assert really, just verifying it doesn't panic or error
     }
 
-    #[test]
-    fn it_does_remove_expired_pending_requests() {
-        let queue = RequestQueue::new(Duration::from_millis(1));
-        let id = RequestId::Number(1);
-
-        let _receiver = queue.push(&id);
-        queue.activate(&id);
-        std::thread::sleep(Duration::from_millis(10));
-
-        assert!(queue.pop(&id).is_none());
-    }
-
+    /// Completing one slot leaves the others as they were.
     #[tokio::test]
-    async fn pop_does_not_close_non_target_receivers() {
-        let queue = RequestQueue::new(Duration::from_millis(5));
-        let expired_id = RequestId::Number(1);
-        let live_id = RequestId::Number(2);
+    async fn completing_one_slot_leaves_the_others_open() {
+        let queue = RequestQueue::default();
+        let first = RequestId::Number(1);
+        let second = RequestId::Number(2);
 
-        let _expired = queue.push(&expired_id);
-        let live = queue.push(&live_id);
-        queue.activate(&expired_id);
+        let mut waiting = queue.push(&first);
+        let answered = queue.push(&second);
 
-        std::thread::sleep(Duration::from_millis(10));
-
-        assert!(queue.pop(&expired_id).is_none());
-
-        let response = Response::success(live_id, json!({ "content": "done" }));
-        queue.complete(response);
+        queue.complete(Response::success(second, json!({ "content": "done" })));
 
         assert!(
-            timeout(Duration::from_secs(1), live).await.is_ok(),
-            "non-target receiver should remain open"
+            timeout(Duration::from_secs(1), answered).await.is_ok(),
+            "the answered slot resolves"
         );
+        assert!(
+            matches!(waiting.try_recv(), Err(oneshot::error::TryRecvError::Empty)),
+            "the other is still waiting"
+        );
+        assert_eq!(queue.len(), 1);
     }
 
+    /// A guard releases its own slot only. A slot under the same id that a
+    /// later push made -- two waits of one task share its id -- is someone
+    /// else's wait, and stays.
     #[tokio::test]
-    async fn pop_sends_timeout_response_for_expired_request() {
-        let queue = RequestQueue::new(Duration::from_millis(5));
+    async fn a_guard_leaves_a_later_slot_under_its_id_alone() {
+        let queue = RequestQueue::default();
         let id = RequestId::Number(1);
 
-        let receiver = queue.push(&id);
-        queue.activate(&id);
+        // Replaced and then released, the way an overwritten wait ends: its
+        // sender is gone, so it fails at once.
+        let (first, first_slot) = queue.push_guarded(&id);
+        let (second, second_slot) = queue.push_guarded(&id);
+        assert!(first.await.is_err(), "the first wait was replaced");
+        drop(first_slot);
+        assert_eq!(queue.len(), 1, "the second slot is still there");
 
-        std::thread::sleep(Duration::from_millis(10));
-
-        assert!(queue.pop(&id).is_none());
-
+        queue.complete(Response::success(id.clone(), json!({ "content": "done" })));
         assert!(
-            receiver
+            timeout(Duration::from_secs(1), second)
                 .await
-                .expect("expired request should resolve")
-                .matches_timeout(),
-            "expired request should resolve as timeout"
+                .expect("answered")
+                .is_ok(),
+            "and the second wait gets its answer"
         );
+
+        // A guard whose slot was completed has nothing left to release, and a
+        // slot pushed after the completion is not its to take either.
+        let _third = queue.push(&id);
+        drop(second_slot);
+        assert_eq!(queue.len(), 1, "a slot pushed after it stays as well");
     }
 
+    /// The guard releases its slot however the wait ends, and an answer that
+    /// arrives after that finds no one to give it to.
     #[tokio::test]
-    async fn cleanup_sends_timeout_response_for_expired_requests() {
-        let queue = RequestQueue::new(Duration::from_millis(5));
-        let expired_id = RequestId::Number(1);
-        let live_id = RequestId::Number(2);
-
-        let expired = queue.push(&expired_id);
-        let _live = queue.push(&live_id);
-        queue.activate(&expired_id);
-
-        std::thread::sleep(Duration::from_millis(10));
-
-        let response = Response::success(live_id, json!({ "content": "done" }));
-        queue.complete(response);
-
-        assert!(
-            expired
-                .await
-                .expect("expired request should resolve")
-                .matches_timeout(),
-            "expired request should resolve as timeout"
-        );
-    }
-
-    #[test]
-    fn push_does_not_start_ttl_until_activated() {
-        let queue = RequestQueue::new(Duration::from_millis(1));
+    async fn a_guard_releases_its_slot_when_the_wait_is_given_up() {
+        let queue = RequestQueue::default();
         let id = RequestId::Number(1);
 
-        let _receiver = queue.push(&id);
-        std::thread::sleep(Duration::from_millis(10));
+        let wait = async {
+            let (receiver, _slot) = queue.push_guarded(&id);
+            receiver.await
+        };
+        assert!(
+            timeout(Duration::from_millis(10), wait).await.is_err(),
+            "no answer, so the wait is given up"
+        );
+        assert_eq!(queue.len(), 0, "and its slot with it");
 
-        assert!(queue.pop(&id).is_some());
+        queue.complete(Response::success(id, json!({ "content": "late" })));
+        assert_eq!(queue.len(), 0);
     }
 }

@@ -91,6 +91,12 @@ impl Client {
 
 impl Client {
     /// Maps the `handler` to a specific `event`
+    ///
+    /// Handlers run on a task of their own, one notification at a time and in
+    /// the order the notifications arrived, so a handler sees a call's progress
+    /// in order. The answers to calls do not wait for them: a call can return
+    /// before the handler has run for a notification that arrived ahead of its
+    /// answer.
     pub fn subscribe<E, F, R>(&mut self, event: E, handler: F)
     where
         E: Into<String>,

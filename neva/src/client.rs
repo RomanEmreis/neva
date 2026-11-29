@@ -387,7 +387,7 @@ impl Client {
 /// `try_join_all`) so one failed request does not cut the others' waits short.
 async fn collect_batch_responses(
     slots: Vec<(
-        tokio::sync::oneshot::Receiver<shared::PendingResponse>,
+        tokio::sync::oneshot::Receiver<Response>,
         shared::QueuedRequestGuard<'_>,
     )>,
     handler: &RequestHandler,
@@ -414,11 +414,11 @@ async fn collect_batch_responses(
                     Err(Error::new(ErrorCode::InternalError, "Connection closed"))
                 }
                 result = tokio::time::timeout(request_timeout, rx) => match result {
-                    Ok(Ok(shared::PendingResponse::Response(resp))) => {
+                    Ok(Ok(resp)) => {
                         abandon.disarm();
                         Ok(resp)
                     }
-                    Ok(Ok(shared::PendingResponse::Timeout)) | Err(_) => {
+                    Err(_) => {
                         abandon.timed_out();
                         Err(Error::new(ErrorCode::Timeout, "Batch request timed out"))
                     }
@@ -833,12 +833,12 @@ mod abandoned_request_tests {
         server.abort();
     }
 
-    /// Deadlines are otherwise checked only when another request goes out or
-    /// an answer comes in. A client that goes quiet after a burst would keep
-    /// every slot its caller gave up on, and every deadline scheduled, until
-    /// its next request -- so a connected client sweeps on its own.
+    /// The queue keeps no deadlines of its own, and nothing sweeps it: a slot
+    /// goes back when its caller stops waiting, timed out or not. A client
+    /// that goes quiet after a burst keeps none of the slots its callers gave
+    /// up on.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_idle_client_sweeps_expired_slots() {
+    async fn a_quiet_client_keeps_no_slot_its_callers_gave_up_on() {
         let addr = format!("127.0.0.1:{}", common::free_port());
 
         let mut app = App::new()
@@ -850,21 +850,12 @@ mod abandoned_request_tests {
         common::serving(&addr, &server).await;
 
         // The handshake is held to it too, so it allows for a loaded runner.
-        // The sweep runs once per timeout: the wait below spans a few.
         let mut client = Client::new().with_options(|o| {
             o.with_http(|h| h.bind(&addr).with_endpoint("/mcp"))
                 .with_timeout(Duration::from_secs(1))
         });
         client.connect().await.expect("connect");
         let queued = |client: &Client| client.handler.as_ref().expect("connected").pending().len();
-        let scheduled = |client: &Client| {
-            client
-                .handler
-                .as_ref()
-                .expect("connected")
-                .pending()
-                .scheduled()
-        };
         let idle = queued(&client);
 
         client.tools().call("quick", ()).await.expect("answered");
@@ -872,11 +863,8 @@ mod abandoned_request_tests {
             tokio::time::timeout(Duration::from_millis(50), client.tools().call("stall", ())).await;
         assert!(client.tools().call("stall", ()).await.is_err(), "timed out");
 
-        // Quiet from here on: nothing goes out, nothing comes in.
-        tokio::time::sleep(Duration::from_secs(3)).await;
-
-        assert_eq!(queued(&client), idle, "expired slots are swept");
-        assert_eq!(scheduled(&client), 0, "and so are their deadlines");
+        // Nothing goes out or comes in after this, and nothing has to.
+        assert_eq!(queued(&client), idle, "the slots are back");
 
         server.abort();
     }

@@ -103,7 +103,7 @@ impl Client {
             biased;
             acknowledged = ack => Ok(acknowledged),
             answered = &mut response => Err(match answered {
-                Ok(shared::PendingResponse::Response(resp)) => match resp {
+                Ok(resp) => match resp {
                     // An error reply is the server's own explanation; surface it.
                     Response::Err(err) => err.error.into(),
                     // A success reply this early is the graceful-close result
@@ -113,9 +113,6 @@ impl Client {
                         "Subscription ended before it was acknowledged",
                     ),
                 },
-                Ok(shared::PendingResponse::Timeout) => {
-                    Error::new(ErrorCode::Timeout, "Subscription was not acknowledged")
-                }
                 // The slot's sender was dropped: the receive loop released it
                 // on its way out, so the transport is gone. That is a lost
                 // connection, not a peer that would not acknowledge, and

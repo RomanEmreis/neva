@@ -376,7 +376,12 @@ async fn handle_connection(
                 #[cfg(not(feature = "legacy-spec"))]
                 let abort = track_request(&req, &session);
 
-                crate::spawn_fair!(send_request(
+                // A plain spawn: the loop awaits `recv` between two of them,
+                // and tokio's cooperative budget makes that await yield once
+                // the task has run long enough. A yield of its own here, and
+                // the sleep Windows added to it, held every request back
+                // before it was even sent (#139).
+                tokio::spawn(send_request(
                     client.clone(),
                     session.clone(),
                     req,
