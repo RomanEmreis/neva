@@ -1704,12 +1704,12 @@ impl Tool {
         };
 
         #[cfg(feature = "legacy-spec")]
-        let schema = serde_json::to_value(schema_ref).map_err(Into::<Error>::into)?;
+        let schema = &serde_json::to_value(schema_ref).map_err(Into::<Error>::into)?;
         #[cfg(not(feature = "legacy-spec"))]
-        let schema = schema_ref.as_value().clone();
+        let schema = schema_ref.as_value();
 
         let validator =
-            validator_for(&schema).map_err(|err| Error::new(ErrorCode::ParseError, err))?;
+            validator_for(schema).map_err(|err| Error::new(ErrorCode::ParseError, err))?;
 
         let content = resp.struct_content()?;
         validator

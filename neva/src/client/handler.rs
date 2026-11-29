@@ -6,7 +6,7 @@ use crate::types::{Root, root::ListRootsResult};
 use crate::{
     client::options::McpOptions,
     error::{Error, ErrorCode},
-    shared::{PendingResponse, QueuedRequestGuard, RequestQueue},
+    shared::{QueuedRequestGuard, RequestQueue},
     transport::{
         Receiver, Sender, Transport, TransportProto, TransportProtoReceiver, TransportProtoSender,
     },
@@ -219,7 +219,7 @@ impl RequestHandler {
         let handler = Self {
             roots: Roots::new(options, &tx),
             counter: AtomicI64::new(1),
-            pending: RequestQueue::new(options.timeout),
+            pending: RequestQueue::new(),
             sender: tx,
             timeout: options.timeout,
             token,
@@ -284,7 +284,6 @@ impl RequestHandler {
         // And every way out without an answer, now that the request is out,
         // tells the server it may stop.
         let mut abandon = Abandon::new(cancellable.then(|| (id.clone(), self.sender.clone())));
-        self.pending.activate(&id);
 
         tokio::select! {
             biased;
@@ -296,11 +295,11 @@ impl RequestHandler {
                 Err(Error::new(ErrorCode::InternalError, "Connection closed"))
             }
             result = timeout(self.timeout, receiver) => match result {
-                Ok(Ok(PendingResponse::Response(resp))) => {
+                Ok(Ok(resp)) => {
                     abandon.disarm();
                     Ok(resp)
                 }
-                Ok(Ok(PendingResponse::Timeout)) | Err(_) => {
+                Err(_) => {
                     abandon.timed_out();
                     Err(Error::new(ErrorCode::Timeout, "Request timed out"))
                 }
@@ -318,14 +317,14 @@ impl RequestHandler {
     /// Sends a `subscriptions/listen` request and returns the slot its final
     /// response will arrive in.
     ///
-    /// Unlike [`Self::send_request`] this does not await the reply and -- by
-    /// skipping [`RequestQueue::activate`] -- never starts the request TTL: a
-    /// subscription is answered only when it ends, which may be hours later.
+    /// Unlike [`Self::send_request`] this does not await the reply, and holds
+    /// its wait to no timeout: a subscription is answered only when it ends,
+    /// which may be hours later.
     #[cfg(not(feature = "legacy-spec"))]
     pub(super) async fn send_listen(
         &self,
         request: Request,
-    ) -> Result<tokio::sync::oneshot::Receiver<PendingResponse>, Error> {
+    ) -> Result<tokio::sync::oneshot::Receiver<Response>, Error> {
         let id = request.id();
         let receiver = self.pending.push(&id);
         if let Err(err) = self.sender.send(request.into()).await {
@@ -409,7 +408,7 @@ impl RequestHandler {
         items: Vec<MessageEnvelope>,
     ) -> Result<
         Vec<(
-            tokio::sync::oneshot::Receiver<PendingResponse>,
+            tokio::sync::oneshot::Receiver<Response>,
             QueuedRequestGuard<'_>,
         )>,
         Error,
@@ -434,9 +433,6 @@ impl RequestHandler {
 
         let batch = MessageBatch::new(envelopes)?;
         self.sender.send(Message::Batch(batch)).await?;
-        for (_rx, slot) in &slots {
-            self.pending.activate(slot.id());
-        }
 
         Ok(slots)
     }
@@ -462,15 +458,20 @@ impl RequestHandler {
     #[inline]
     fn start(self, mut rx: TransportProtoReceiver) -> Self {
         let pending = self.pending.clone();
-        let sender = self.sender.clone();
-        let roots = self.roots.inner.clone();
-        let sampling_handler = self.sampling_handler.clone();
-        let elicitation_handler = self.elicitation_handler.clone();
-        let notification_handler = self.notification_handler.clone();
         let token = self.token.clone();
+        let responder = Arc::new(Responder {
+            sender: self.sender.clone(),
+            roots: self.roots.inner.clone(),
+            sampling_handler: self.sampling_handler.clone(),
+            elicitation_handler: self.elicitation_handler.clone(),
+            #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
+            tasks: self.tasks.clone(),
+            #[cfg(not(feature = "legacy-spec"))]
+            peer_mode: self.peer_mode.clone(),
+            token: token.clone(),
+        });
+        let notifications = Notifications::start(self.notification_handler.clone(), token.clone());
 
-        #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
-        let tasks = self.tasks.clone();
         #[cfg(not(feature = "legacy-spec"))]
         let peer_mode = self.peer_mode.clone();
         #[cfg(not(feature = "legacy-spec"))]
@@ -478,11 +479,13 @@ impl RequestHandler {
         #[cfg(not(feature = "legacy-spec"))]
         let subscription_filters = self.subscription_filters.clone();
 
+        // Nothing in this loop awaits a handler: an answer is completed where
+        // it lands, a server request is answered on a task of its own, and a
+        // notification is queued for its handler. Awaiting either here held
+        // the answers to every other call behind it -- behind a handler slow
+        // enough, until those calls timed out with their answers already
+        // there (#139).
         tokio::task::spawn(async move {
-            let period = pending.sweep_period();
-            let mut sweep = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-            sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-
             loop {
                 // Cancellation is a first-class exit here, not just an EOF the
                 // receiver happens to report: over HTTP the receiver holds a
@@ -492,13 +495,6 @@ impl RequestHandler {
                 let msg = tokio::select! {
                     biased;
                     _ = token.cancelled() => break,
-                    // Deadlines are otherwise checked only when a request goes
-                    // out or an answer comes in; a client that goes quiet would
-                    // keep every expired slot until its next one.
-                    _ = sweep.tick() => {
-                        pending.sweep();
-                        continue;
-                    }
                     msg = rx.recv() => match msg {
                         Ok(msg) => msg,
                         Err(_) => break,
@@ -507,20 +503,7 @@ impl RequestHandler {
 
                 match msg {
                     Message::Response(resp) => pending.complete(resp),
-                    Message::Request(req) => {
-                        let resp = dispatch_request(
-                            req,
-                            &roots,
-                            &sampling_handler,
-                            &elicitation_handler,
-                            #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
-                            &tasks,
-                            #[cfg(not(feature = "legacy-spec"))]
-                            &peer_mode,
-                        )
-                        .await;
-                        send_response_impl(&sender, resp).await;
-                    }
+                    Message::Request(req) => responder.answer(req),
                     Message::Notification(notification) => {
                         #[cfg(not(feature = "legacy-spec"))]
                         {
@@ -529,22 +512,22 @@ impl RequestHandler {
                                 continue;
                             }
                         }
-                        dispatch_notification(notification, &notification_handler).await;
+                        notifications.deliver(notification, &token).await;
                     }
                     Message::Batch(batch) => {
                         // JSON-RPC 2.0 section 6 allows either peer to send a batch
                         // containing any mix of Requests, Notifications, and
                         // Responses.
                         //
-                        // Drain all Response envelopes first so that waiting
-                        // futures aren't gated behind potentially long-running
-                        // request handlers (e.g. sampling/elicitation awaiting
-                        // user input), which would cause unrelated in-flight
-                        // calls to time out even though their responses arrived.
-                        let mut deferred = Vec::new();
+                        // The answers are completed first, before anything
+                        // else in the batch can wait: queueing a notification
+                        // waits once the handlers are a whole queue behind.
+                        let mut requests = Vec::new();
+                        let mut admitted_notifications = Vec::new();
                         for envelope in batch {
                             match envelope {
                                 MessageEnvelope::Response(resp) => pending.complete(resp),
+                                MessageEnvelope::Request(req) => requests.push(req),
                                 // A batched notification is still a
                                 // notification: an acknowledgment arriving this
                                 // way has to resolve `listen`, and a tagged
@@ -552,45 +535,29 @@ impl RequestHandler {
                                 // would on its own. Batching is a framing
                                 // choice of the peer's, not a way around the
                                 // subscription's scope.
-                                #[cfg(not(feature = "legacy-spec"))]
                                 MessageEnvelope::Notification(notification) => {
-                                    complete_ack(
-                                        &notification,
-                                        &ack_waiters,
-                                        &subscription_filters,
-                                    );
-
-                                    if admitted(&notification, &subscription_filters, &peer_mode) {
-                                        deferred.push(MessageEnvelope::Notification(notification));
+                                    #[cfg(not(feature = "legacy-spec"))]
+                                    {
+                                        complete_ack(
+                                            &notification,
+                                            &ack_waiters,
+                                            &subscription_filters,
+                                        );
+                                        if !admitted(
+                                            &notification,
+                                            &subscription_filters,
+                                            &peer_mode,
+                                        ) {
+                                            continue;
+                                        }
                                     }
+                                    admitted_notifications.push(notification);
                                 }
-                                other => deferred.push(other),
                             }
                         }
-                        // JSON-RPC 2.0 section 6: the response to a batch MUST be an
-                        // array -- collect all per-request responses and send
-                        // them back as one Message::Batch rather than as
-                        // individual messages.
-                        let responses = dispatch_batch_deferred(
-                            deferred,
-                            &roots,
-                            &sampling_handler,
-                            &elicitation_handler,
-                            &notification_handler,
-                            #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
-                            &tasks,
-                            #[cfg(not(feature = "legacy-spec"))]
-                            &peer_mode,
-                        )
-                        .await;
-                        // MessageBatch::new returns Err for an empty vec (all
-                        // items were notifications), in which case no reply is
-                        // sent -- correct per JSON-RPC 2.0 section 6.
-                        if let Ok(batch) = MessageBatch::new(responses)
-                            && let Err(_err) = sender.send(Message::Batch(batch)).await
-                        {
-                            #[cfg(feature = "tracing")]
-                            tracing::error!("Error sending batch response: {_err:?}");
+                        responder.answer_batch(requests);
+                        for notification in admitted_notifications {
+                            notifications.deliver(notification, &token).await;
                         }
                     }
                 }
@@ -607,42 +574,170 @@ impl RequestHandler {
     }
 }
 
-#[inline]
-async fn dispatch_batch_deferred(
-    deferred: Vec<MessageEnvelope>,
-    roots: &Arc<RwLock<Vec<Root>>>,
-    sampling_handler: &Option<SamplingHandler>,
-    elicitation_handler: &Option<ElicitationHandler>,
-    notification_handler: &Option<Arc<NotificationsHandler>>,
-    #[cfg(all(feature = "tasks", feature = "legacy-spec"))] tasks: &Arc<TaskTracker>,
-    #[cfg(not(feature = "legacy-spec"))] peer_mode: &crate::shared::PeerMode,
-) -> Vec<MessageEnvelope> {
-    use futures_util::future::join_all;
+/// How many notifications can wait for their handlers before the receive loop
+/// waits for room.
+///
+/// Room enough that only handlers hopelessly behind the server ever fill it;
+/// past that the loop waits, as it once did for every handler, rather than
+/// queue without bound.
+const NOTIFICATION_QUEUE: usize = 1024;
 
-    let futures = deferred.into_iter().map(|envelope| async move {
-        match envelope {
-            MessageEnvelope::Response(_) => unreachable!(),
-            MessageEnvelope::Request(req) => Some(MessageEnvelope::Response(
-                dispatch_request(
-                    req,
-                    roots,
-                    sampling_handler,
-                    elicitation_handler,
-                    #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
-                    tasks,
-                    #[cfg(not(feature = "legacy-spec"))]
-                    peer_mode,
-                )
-                .await,
-            )),
-            MessageEnvelope::Notification(notification) => {
-                dispatch_notification(notification, notification_handler).await;
-                None
+/// Hands notifications to the client's handlers on a task of its own, in the
+/// order they arrived.
+///
+/// Not a task per notification: their order is something a handler sees --
+/// progress, a log -- so they queue, and the next waits for the one before it.
+/// The answers to calls do not queue behind them, so a call can return before
+/// a handler has run for a notification that arrived ahead of its answer.
+enum Notifications {
+    /// No handler is subscribed: a notification is traced, if anything.
+    Unhandled,
+    /// The queue in front of the delivery task.
+    Queued(tokio::sync::mpsc::Sender<Notification>),
+}
+
+impl Notifications {
+    /// Starts the delivery task, when there is a handler to deliver to.
+    ///
+    /// The task stops on `token` between two notifications, as the receive
+    /// loop does between two messages: the handler running then finishes, and
+    /// what is still queued is dropped.
+    fn start(handler: Option<Arc<NotificationsHandler>>, token: CancellationToken) -> Self {
+        let Some(handler) = handler else {
+            return Self::Unhandled;
+        };
+
+        let (queue, mut queued) = tokio::sync::mpsc::channel(NOTIFICATION_QUEUE);
+        tokio::spawn(async move {
+            loop {
+                let notification = tokio::select! {
+                    biased;
+                    _ = token.cancelled() => break,
+                    notification = queued.recv() => match notification {
+                        Some(notification) => notification,
+                        None => break,
+                    },
+                };
+                handler.notify(notification).await;
+            }
+        });
+
+        Self::Queued(queue)
+    }
+
+    /// Queues `notification` for its handler, or traces it when there is none.
+    ///
+    /// Waits only while the queue is full, and not past `token`: a notification
+    /// for a client that is going away is dropped.
+    async fn deliver(&self, notification: Notification, token: &CancellationToken) {
+        match self {
+            Self::Unhandled => {
+                #[cfg(feature = "tracing")]
+                notification.write();
+                #[cfg(not(feature = "tracing"))]
+                drop(notification);
+            }
+            Self::Queued(queue) => {
+                tokio::select! {
+                    biased;
+                    _ = token.cancelled() => {}
+                    // An error is a delivery task that is gone: cancelled, or
+                    // ended by a handler that panicked. Either way there is no
+                    // one left to deliver to.
+                    _ = queue.send(notification) => {}
+                }
             }
         }
-    });
+    }
+}
 
-    join_all(futures).await.into_iter().flatten().collect()
+/// What answering a server-initiated request takes, shared by the tasks the
+/// receive loop spawns to answer them.
+///
+/// A task per request rather than the receive loop itself: a sampling or
+/// elicitation handler can wait on a person, and the answers to every other
+/// call would wait with it. Requests are independent of each other, so unlike
+/// notifications they need no order.
+struct Responder {
+    sender: TransportProtoSender,
+    roots: Arc<RwLock<Vec<Root>>>,
+    sampling_handler: Option<SamplingHandler>,
+    elicitation_handler: Option<ElicitationHandler>,
+    #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
+    tasks: Arc<TaskTracker>,
+    #[cfg(not(feature = "legacy-spec"))]
+    peer_mode: crate::shared::PeerMode,
+    /// The transport's: an answer nothing can carry any more is not worth
+    /// waiting on a handler for.
+    token: CancellationToken,
+}
+
+impl Responder {
+    /// Answers `req` on a task of its own.
+    fn answer(self: &Arc<Self>, req: Request) {
+        let responder = self.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = responder.token.cancelled() => {}
+                resp = responder.dispatch(req) => send_response_impl(&responder.sender, resp).await,
+            }
+        });
+    }
+
+    /// Answers the requests of one batch on a task of their own, with one
+    /// batch: JSON-RPC 2.0 section 6 has the response to a batch be an array.
+    ///
+    /// A batch of nothing but notifications and responses gets no reply at
+    /// all, which is what the same section asks for.
+    fn answer_batch(self: &Arc<Self>, requests: Vec<Request>) {
+        if requests.is_empty() {
+            return;
+        }
+
+        let responder = self.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = responder.token.cancelled() => {}
+                responses = responder.dispatch_all(requests) => {
+                    if let Ok(batch) = MessageBatch::new(responses)
+                        && let Err(_err) = responder.sender.send(Message::Batch(batch)).await
+                    {
+                        #[cfg(feature = "tracing")]
+                        tracing::error!("Error sending batch response: {_err:?}");
+                    }
+                }
+            }
+        });
+    }
+
+    /// Dispatches the requests of one batch together, and returns their
+    /// responses in the order of the requests.
+    async fn dispatch_all(&self, requests: Vec<Request>) -> Vec<MessageEnvelope> {
+        use futures_util::future::join_all;
+
+        let responses = requests
+            .into_iter()
+            .map(|req| async move { MessageEnvelope::Response(self.dispatch(req).await) });
+
+        join_all(responses).await
+    }
+
+    #[inline]
+    async fn dispatch(&self, req: Request) -> Response {
+        dispatch_request(
+            req,
+            &self.roots,
+            &self.sampling_handler,
+            &self.elicitation_handler,
+            #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
+            &self.tasks,
+            #[cfg(not(feature = "legacy-spec"))]
+            &self.peer_mode,
+        )
+        .await
+    }
 }
 
 #[inline]
@@ -833,21 +928,6 @@ fn admitted(
     }
 
     admitted
-}
-
-/// Forwards a [`Notification`] to the registered handler or traces it when
-/// no handler is configured.
-#[inline]
-async fn dispatch_notification(
-    notification: Notification,
-    handler: &Option<Arc<NotificationsHandler>>,
-) {
-    if let Some(h) = handler {
-        h.notify(notification).await
-    } else {
-        #[cfg(feature = "tracing")]
-        notification.write();
-    }
 }
 
 #[inline]
@@ -1104,8 +1184,8 @@ fn validate_batch_ids(items: &[MessageEnvelope]) -> Result<(), Error> {
 
 /// Rejects a `subscriptions/listen` placed in a batch.
 ///
-/// A batch slot is an ordinary request slot: it activates the TTL and hands
-/// back a plain [`Response`], with no acknowledgment waiter, no accepted
+/// A batch slot is an ordinary request slot: its wait is held to the request
+/// timeout and hands back a plain [`Response`], with no acknowledgment waiter, no accepted
 /// filter, and no [`Subscription`] handle. There would be nothing to cancel the
 /// stream with and nothing to close it on timeout, so the subscription would
 /// outlive the call that opened it, server-side and on the wire both.
@@ -1211,12 +1291,255 @@ mod tests {
         );
     }
 
+    /// A running client on the far end of a [`StdIoClient::wired`] transport:
+    /// what the test sends on `inbound` reaches its receive loop as if the
+    /// server had written it, and what it sends lands on `outbound`.
+    ///
+    /// [`StdIoClient::wired`]: crate::transport::stdio::StdIoClient::wired
+    struct Wired {
+        handler: RequestHandler,
+        inbound: tokio::sync::mpsc::Sender<Result<Message, Error>>,
+        outbound: tokio::sync::mpsc::Receiver<Message>,
+        token: CancellationToken,
+    }
+
+    impl Wired {
+        fn connect(options: &McpOptions) -> Self {
+            let (transport, inbound, outbound) = crate::transport::stdio::StdIoClient::wired();
+            let token = CancellationToken::new();
+            let handler = RequestHandler::new(
+                TransportProto::StdioClient(transport),
+                options,
+                token.clone(),
+            );
+            Self {
+                handler,
+                inbound,
+                outbound,
+                token,
+            }
+        }
+
+        async fn arrive(&self, msg: impl Into<Message>) {
+            arrive(&self.inbound, msg).await;
+        }
+    }
+
+    async fn arrive(
+        inbound: &tokio::sync::mpsc::Sender<Result<Message, Error>>,
+        msg: impl Into<Message>,
+    ) {
+        inbound
+            .send(Ok(msg.into()))
+            .await
+            .expect("the receive loop is running");
+    }
+
+    impl Drop for Wired {
+        fn drop(&mut self) {
+            self.token.cancel();
+        }
+    }
+
+    fn ping(id: i64) -> Request {
+        Request::new(Some(RequestId::Number(id)), "ping", None::<()>)
+    }
+
+    fn pong(id: i64) -> Response {
+        Response::success(RequestId::Number(id), serde_json::json!({}))
+    }
+
+    fn progress(value: u64) -> Notification {
+        Notification::new(
+            "notifications/progress",
+            Some(serde_json::json!({ "progressToken": 1, "progress": value })),
+        )
+    }
+
+    /// The answer to a call does not wait for a notification handler that has
+    /// not returned, although its notification arrived first (#139).
+    #[tokio::test]
+    async fn a_slow_notification_handler_does_not_hold_up_an_answer() {
+        use tokio::sync::Notify;
+        use tokio::time::{Duration, timeout};
+
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+
+        let mut options = McpOptions::default();
+        let (handler_entered, handler_release) = (entered.clone(), release.clone());
+        options
+            .notification_handler
+            .get_or_insert_default()
+            .subscribe("notifications/message", move |_| {
+                let (entered, release) = (handler_entered.clone(), handler_release.clone());
+                async move {
+                    entered.notify_one();
+                    release.notified().await;
+                }
+            });
+        let mut wired = Wired::connect(&options);
+        let Wired {
+            handler,
+            inbound,
+            outbound,
+            ..
+        } = &mut wired;
+
+        let call = handler.send_request(ping(1));
+        let server = async {
+            let sent = outbound.recv().await.expect("the request goes out");
+            assert!(matches!(sent, Message::Request(ref req) if req.id() == RequestId::Number(1)));
+
+            arrive(
+                inbound,
+                Notification::new(
+                    "notifications/message",
+                    Some(serde_json::json!({ "level": "info", "data": "slow" })),
+                ),
+            )
+            .await;
+            // The handler is running, and returns only when told to.
+            entered.notified().await;
+            arrive(inbound, pong(1)).await;
+        };
+
+        let (answer, ()) = timeout(Duration::from_secs(2), async { tokio::join!(call, server) })
+            .await
+            .expect("the answer must not wait for the notification handler");
+        assert!(answer.is_ok(), "{answer:?}");
+
+        release.notify_one();
+    }
+
+    /// The notifications queue for their handler, and reach it in the order
+    /// they arrived, the ones a batch carries included.
+    #[tokio::test]
+    async fn notifications_reach_their_handler_in_order() {
+        use tokio::sync::Notify;
+        use tokio::time::{Duration, timeout};
+
+        const COUNT: u64 = 300;
+
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let all_seen = Arc::new(Notify::new());
+
+        let mut options = McpOptions::default();
+        let (handler_seen, handler_all_seen) = (seen.clone(), all_seen.clone());
+        options
+            .notification_handler
+            .get_or_insert_default()
+            .subscribe("notifications/progress", move |notification| {
+                let (seen, all_seen) = (handler_seen.clone(), handler_all_seen.clone());
+                async move {
+                    let value = notification
+                        .params
+                        .as_ref()
+                        .and_then(|params| params["progress"].as_u64())
+                        .expect("a progress value");
+                    // A handler that gives way still finishes before the next
+                    // one starts.
+                    tokio::task::yield_now().await;
+                    let mut seen = seen.lock().expect("not poisoned");
+                    seen.push(value);
+                    if seen.len() as u64 == COUNT {
+                        all_seen.notify_one();
+                    }
+                }
+            });
+        let wired = Wired::connect(&options);
+
+        for value in 0..100 {
+            wired.arrive(progress(value)).await;
+        }
+        let batch = MessageBatch::new(
+            (100..200)
+                .map(|value| MessageEnvelope::Notification(progress(value)))
+                .collect(),
+        )
+        .expect("not empty");
+        wired.arrive(Message::Batch(batch)).await;
+        for value in 200..COUNT {
+            wired.arrive(progress(value)).await;
+        }
+
+        timeout(Duration::from_secs(5), all_seen.notified())
+            .await
+            .expect("every notification reaches the handler");
+        assert_eq!(
+            *seen.lock().expect("not poisoned"),
+            (0..COUNT).collect::<Vec<_>>()
+        );
+    }
+
+    /// The answer to a call does not wait for a server request whose handler
+    /// is waiting -- on a person, say -- and that request is still answered
+    /// once it returns.
+    #[tokio::test]
+    async fn a_waiting_request_handler_does_not_hold_up_an_answer() {
+        use crate::types::elicitation::{ElicitRequestParams, ElicitResult};
+        use tokio::sync::Notify;
+        use tokio::time::{Duration, timeout};
+
+        let release = Arc::new(Notify::new());
+
+        let mut options = McpOptions::default();
+        let handler_release = release.clone();
+        options.add_elicitation_handler(Arc::new(
+            move |_params: ElicitRequestParams| -> Pin<
+                Box<dyn Future<Output = ElicitResult> + Send + 'static>,
+            > {
+                let release = handler_release.clone();
+                Box::pin(async move {
+                    release.notified().await;
+                    ElicitResult::decline()
+                })
+            },
+        ));
+        let mut wired = Wired::connect(&options);
+        let Wired {
+            handler,
+            inbound,
+            outbound,
+            ..
+        } = &mut wired;
+
+        let call = handler.send_request(ping(1));
+        let server = async {
+            outbound.recv().await.expect("the request goes out");
+            arrive(
+                inbound,
+                Request::new(
+                    Some(RequestId::Number(7)),
+                    crate::types::elicitation::commands::CREATE,
+                    Some(ElicitRequestParams::form("Your name?")),
+                ),
+            )
+            .await;
+            arrive(inbound, pong(1)).await;
+        };
+
+        let (answer, ()) = timeout(Duration::from_secs(2), async { tokio::join!(call, server) })
+            .await
+            .expect("the answer must not wait for the request handler");
+        assert!(answer.is_ok(), "{answer:?}");
+
+        release.notify_one();
+        let reply = timeout(Duration::from_secs(2), outbound.recv())
+            .await
+            .expect("the server request is answered")
+            .expect("the transport is open");
+        assert!(
+            matches!(reply, Message::Response(ref resp) if *resp.id() == RequestId::Number(7)),
+            "{reply:?}"
+        );
+    }
+
     #[tokio::test]
     async fn batch_requests_are_dispatched_concurrently() {
         use crate::types::sampling::{CreateMessageRequestParams, CreateMessageResult};
         use tokio::time::Duration;
 
-        let roots = Arc::new(RwLock::new(Vec::<Root>::new()));
         let sampling_handler: Option<SamplingHandler> = Some(Arc::new(
             |_params: CreateMessageRequestParams| -> Pin<
                 Box<dyn Future<Output = Result<CreateMessageResult, Error>> + Send + 'static>,
@@ -1227,49 +1550,57 @@ mod tests {
                 })
             },
         ));
-        let elicitation_handler = None;
-        let notification_handler = None;
 
-        let deferred = vec![
-            MessageEnvelope::Request(Request::new(
+        let requests = vec![
+            Request::new(
                 Some(RequestId::Number(1)),
                 crate::types::sampling::commands::CREATE,
                 Some(CreateMessageRequestParams::default()),
-            )),
-            MessageEnvelope::Request(Request::new(
+            ),
+            Request::new(
                 Some(RequestId::Number(2)),
                 crate::types::sampling::commands::CREATE,
                 Some(CreateMessageRequestParams::default()),
-            )),
+            ),
         ];
 
-        // `sampling/createMessage` is a legacy server-initiated method, so
-        // the dispatcher only runs the handler for a legacy peer.
-        #[cfg(not(feature = "legacy-spec"))]
-        let peer_mode = {
-            let mode = crate::shared::PeerMode::default();
-            mode.set_legacy();
-            mode
+        let responder = Responder {
+            sender: TransportProtoSender::None,
+            roots: Arc::new(RwLock::new(Vec::<Root>::new())),
+            sampling_handler,
+            elicitation_handler: None,
+            #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
+            tasks: Arc::new(crate::shared::TaskTracker::default()),
+            // `sampling/createMessage` is a legacy server-initiated method, so
+            // the dispatcher only runs the handler for a legacy peer.
+            #[cfg(not(feature = "legacy-spec"))]
+            peer_mode: {
+                let mode = crate::shared::PeerMode::default();
+                mode.set_legacy();
+                mode
+            },
+            token: CancellationToken::new(),
         };
 
         let started = Instant::now();
-        let responses = dispatch_batch_deferred(
-            deferred,
-            &roots,
-            &sampling_handler,
-            &elicitation_handler,
-            &notification_handler,
-            #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
-            &Arc::new(crate::shared::TaskTracker::default()),
-            #[cfg(not(feature = "legacy-spec"))]
-            &peer_mode,
-        )
-        .await;
+        let responses = responder.dispatch_all(requests).await;
 
         assert_eq!(responses.len(), 2);
         assert!(
             started.elapsed() < Duration::from_millis(180),
             "batch requests should run concurrently"
+        );
+        let ids: Vec<_> = responses
+            .iter()
+            .map(|envelope| match envelope {
+                MessageEnvelope::Response(resp) => resp.id().clone(),
+                other => panic!("a batch is answered with responses, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            ids,
+            [RequestId::Number(1), RequestId::Number(2)],
+            "in the order of the requests"
         );
     }
 

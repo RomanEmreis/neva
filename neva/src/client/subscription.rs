@@ -1,10 +1,9 @@
 //! Client-side handle for a live `subscriptions/listen` stream (MCP 2026-07-28).
 
 use crate::error::{Error, ErrorCode};
-use crate::shared::PendingResponse;
 use crate::transport::{Sender as _, TransportProtoSender};
 use crate::types::{
-    RequestId, SubscriptionFilter, SubscriptionsListenResult, notification::Notification,
+    RequestId, Response, SubscriptionFilter, SubscriptionsListenResult, notification::Notification,
 };
 use dashmap::DashMap;
 use std::sync::Arc;
@@ -143,7 +142,7 @@ pub struct Subscription {
     id: RequestId,
     requested: SubscriptionFilter,
     acknowledged: SubscriptionFilter,
-    response: oneshot::Receiver<PendingResponse>,
+    response: oneshot::Receiver<Response>,
     sender: TransportProtoSender,
     /// Releases the request slot a cancelled subscription will never answer.
     release: SubscriptionRelease,
@@ -169,7 +168,7 @@ impl Subscription {
         id: RequestId,
         requested: SubscriptionFilter,
         acknowledged: SubscriptionFilter,
-        response: oneshot::Receiver<PendingResponse>,
+        response: oneshot::Receiver<Response>,
         sender: TransportProtoSender,
         release: SubscriptionRelease,
     ) -> Self {
@@ -261,7 +260,7 @@ impl Subscription {
         }
 
         let end = match (&mut self.response).await {
-            Ok(PendingResponse::Response(resp)) => match resp.into_result() {
+            Ok(resp) => match resp.into_result() {
                 // The result names the subscription it closes, and it has to be
                 // this one. The outer JSON-RPC id already matched -- that is how
                 // the reply reached this slot -- so a different id in the
@@ -487,11 +486,11 @@ pub(super) fn parse_ack(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{Response, SUBSCRIPTION_ID_KEY};
+    use crate::types::SUBSCRIPTION_ID_KEY;
 
     fn release() -> SubscriptionRelease {
         SubscriptionRelease::new(
-            crate::shared::RequestQueue::new(std::time::Duration::from_secs(5)),
+            crate::shared::RequestQueue::new(),
             Default::default(),
             Default::default(),
         )
@@ -544,11 +543,8 @@ mod tests {
         );
 
         let result = serde_json::json!({ "_meta": { SUBSCRIPTION_ID_KEY: 1 } });
-        tx.send(PendingResponse::Response(Response::success(
-            RequestId::Number(1),
-            result,
-        )))
-        .unwrap();
+        tx.send(Response::success(RequestId::Number(1), result))
+            .unwrap();
 
         let end = subscription.closed().await;
         assert!(matches!(end, SubscriptionEnd::Graceful(r)
@@ -571,11 +567,8 @@ mod tests {
         );
 
         let result = serde_json::json!({ "_meta": { SUBSCRIPTION_ID_KEY: 2 } });
-        tx.send(PendingResponse::Response(Response::success(
-            RequestId::Number(1),
-            result,
-        )))
-        .unwrap();
+        tx.send(Response::success(RequestId::Number(1), result))
+            .unwrap();
 
         assert!(matches!(
             subscription.closed().await,

@@ -10,6 +10,7 @@
 ///
 /// ## Example
 /// ```rust
+/// # #![allow(deprecated)]
 /// # use neva::spawn_fair;
 /// # async fn dox() {
 /// # let (tx, mut rx) = tokio::sync::mpsc::channel(10);
@@ -25,9 +26,18 @@
 /// ## Notes
 /// - This is a drop-in replacement for `tokio::spawn`.
 /// - On Windows, it inserts a short sleep after yielding to ensure fair scheduling.
+///
+/// ## Deprecated
+/// A loop that awaits a channel between spawns already yields: tokio's
+/// cooperative budget makes the `recv` give way once the task has run long
+/// enough. What this adds on top is a delay before every spawn -- on Windows a
+/// sleep that lasts a whole timer tick, 15.6 ms by default. neva's own HTTP
+/// client stopped using it in 0.10.0. Use `tokio::spawn`.
 #[macro_export]
+#[deprecated(since = "0.10.0", note = "use `tokio::spawn`")]
 macro_rules! spawn_fair {
     ($future:expr) => {{
+        #[allow(deprecated)]
         $crate::shared::mt::yield_fair().await;
         tokio::spawn($future);
     }};
@@ -65,6 +75,7 @@ macro_rules! spawn_fair {
 ///
 /// ## Example
 /// ```no_run
+/// # #![allow(deprecated)]
 /// # use neva::shared::mt::yield_fair;
 /// # async fn dox() {
 /// # let (tx, mut rx) = tokio::sync::mpsc::channel(10);
@@ -75,7 +86,14 @@ macro_rules! spawn_fair {
 /// # }
 /// # async fn handle(msg: &str) {}
 /// ```
+///
+/// ## Deprecated
+/// See [`spawn_fair!`](crate::spawn_fair): a loop that awaits between spawns
+/// is already made to yield by tokio's cooperative budget, and the sleep this
+/// adds on Windows lasts a whole timer tick. Use `tokio::task::yield_now`
+/// where a yield is really wanted.
 #[inline]
+#[deprecated(since = "0.10.0", note = "use `tokio::task::yield_now`")]
 pub async fn yield_fair() {
     tokio::task::yield_now().await;
     #[cfg(target_os = "windows")]

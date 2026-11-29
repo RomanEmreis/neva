@@ -685,6 +685,26 @@ impl StdIoClient {
         }
     }
 
+    /// A transport the test is the other end of, with no process and no I/O:
+    /// what the test sends on the first channel arrives as if the server had
+    /// written it, and what the client sends lands on the second.
+    ///
+    /// It is never started; the client's receive loop and its sends are what
+    /// such a test is about.
+    #[cfg(test)]
+    pub(crate) fn wired() -> (Self, Sender<Result<Message, Error>>, Receiver<Message>) {
+        // The sender's queue is made here, so the test holds its receiving end
+        // outright: there is nothing to take back out of a new sender, and no
+        // writer that could have taken it first.
+        let (tx, outbound) = mpsc::channel(100);
+        let transport = Self {
+            sender: StdIoSender { tx, rx: None },
+            ..Self::new(StdIoOptions::new("", []))
+        };
+        let inbound = transport.receiver.tx.clone();
+        (transport, inbound, outbound)
+    }
+
     /// Handshakes stdio between client and server apps
     ///
     /// Returns an [`Error`] when the configured command cannot be spawned:

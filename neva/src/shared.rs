@@ -7,8 +7,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) use diagnostics::diagnostic;
 #[cfg(feature = "tracing")]
 pub(crate) use message_registry::MessageRegistry;
-#[cfg(any(feature = "server", feature = "client"))]
-pub(crate) use requests_queue::PendingResponse;
+// The server holds the guards it takes without naming them.
 #[cfg(feature = "client")]
 pub(crate) use requests_queue::QueuedRequestGuard;
 #[cfg(any(feature = "server", feature = "client"))]

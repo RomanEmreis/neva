@@ -224,7 +224,7 @@ mod runtime_registration_tests {
             session_id: None,
             headers: HeaderMap::new(),
             claims: None,
-            pending: RequestQueue::new(Duration::from_secs(5)),
+            pending: RequestQueue::new(),
             sender: TransportProtoSender::None,
             // Runtime state: the collections must accept insertions, which is
             // the whole point of the paths under test.
@@ -354,7 +354,7 @@ mod read_resource_claims_tests {
             session_id: None,
             headers: HeaderMap::new(),
             claims: claims.map(|claims| Arc::new(claims) as Arc<dyn crate::auth::Claims>),
-            pending: RequestQueue::new(Duration::from_secs(5)),
+            pending: RequestQueue::new(),
             sender: TransportProtoSender::None,
             options,
             timeout: Duration::from_secs(5),
