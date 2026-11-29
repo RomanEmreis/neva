@@ -45,6 +45,7 @@ fn is_false(flag: &bool) -> bool {
 /// request-scoped), the client to tell which arrivals are required to carry a
 /// subscription id.
 #[inline]
+#[cfg(any(feature = "server", feature = "client"))]
 pub(crate) fn is_subscribable(method: &str) -> bool {
     use crate::types::{prompt, resource, tool};
 

@@ -22,7 +22,10 @@ pub(crate) use sse_session_registry::MAX_STREAMS_PER_SESSION;
 pub(crate) use task_tracker::TaskHandle;
 // The tracker backs the server's task substrate; a client only holds one to
 // host tasks for legacy server->client requests.
-#[cfg(all(feature = "tasks", any(feature = "server", feature = "legacy-spec")))]
+#[cfg(all(
+    feature = "tasks",
+    any(feature = "server", all(feature = "client", feature = "legacy-spec"))
+))]
 pub(crate) use task_tracker::TaskTracker;
 
 pub(crate) use arc_slice::ArcSlice;
@@ -66,7 +69,10 @@ mod requests_queue;
 mod sse_session_registry;
 #[cfg(feature = "tasks")]
 mod task_api;
-#[cfg(all(feature = "tasks", any(feature = "server", feature = "legacy-spec")))]
+#[cfg(all(
+    feature = "tasks",
+    any(feature = "server", all(feature = "client", feature = "legacy-spec"))
+))]
 mod task_tracker;
 
 /// The future neva's `dyn` boundaries speak -- a boxed, `Send` future
@@ -231,7 +237,10 @@ impl PeerMode {
 
 /// MRTR-eligible client requests (the only ones that may receive an
 /// `InputRequiredResult`).
-#[cfg(not(feature = "legacy-spec"))]
+#[cfg(all(
+    not(feature = "legacy-spec"),
+    any(feature = "server", feature = "client")
+))]
 pub(crate) fn is_mrtr_method(method: &str) -> bool {
     matches!(
         method,

@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 * The request span records `mcp_session_id` through `Display`.
 * The HTTP server's own `401`, `403`, `404` and `405` carry a short text
   body, Volga's, where they had none.
+* `tokio`, `tokio-util`, `dashmap` and `http` are optional dependencies: a
+  build with none of `server`, `client`, `tasks` and `tracing` compiles none of
+  them, and a stdio server or client does not compile `http`. `http-client` no
+  longer pulls in `tokio-stream`, which only the HTTP server uses, and
+  `neva_macros` compiles `serde_json` only for the server macros.
 * jsonschema 0.63, nix 0.32, tokio 1.54, uuid 1.29.
 
 ### Changed (breaking)
@@ -45,10 +50,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   its own `svir` dependency to 0.2 (whose `tls` feature is now `tls-ring`).
 * volga 0.15: `neva::auth`'s `DecodingKey`, `Algorithm`, `Authorizer`,
   `AuthClaims` and `ClaimsDerive` are volga 0.15's.
-  `AuthConfig::set_decoding_key` with an empty secret panics, as volga's
-  `DecodingKey::from_secret` does.
+  `AuthConfig::set_decoding_key` with an empty secret fails the server start:
+  the server logs the error and stops, as for the other auth configuration
+  errors (#186). `DecodingKey::from_secret` panics on one;
+  `DecodingKey::try_from_secret` returns the error.
 
 ### Fixed
+* A build with `di` and without `server` did not compile.
 * The signal watcher that `App::run` and `Client::connect` start ends when the
   token it watches is cancelled another way (a `ShutdownHandle`,
   `Client::disconnect`) instead of running on (#178).

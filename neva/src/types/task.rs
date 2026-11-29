@@ -19,7 +19,10 @@ pub(crate) const RELATED_TASK_KEY: &str = "io.modelcontextprotocol/related-task"
 
 /// Reverse-DNS id of the Tasks extension (MCP 2026-07-28). Under MCP 2026-07-28
 /// the tasks capability is advertised under `capabilities.extensions[this id]`.
-#[cfg(not(feature = "legacy-spec"))]
+#[cfg(all(
+    not(feature = "legacy-spec"),
+    any(feature = "server", feature = "client")
+))]
 pub(crate) const TASKS_EXTENSION_ID: &str = "io.modelcontextprotocol/tasks";
 
 const DEFAULT_TTL: usize = 30000;

@@ -261,12 +261,16 @@ async fn send_authorized(
 // activates at runtime when a legacy `initialize` handshake happens.
 #[cfg(not(feature = "legacy-spec"))]
 mod abort;
+// The `Mcp-Param-*` half is 2026-07-28 only and the challenge half OAuth only:
+// a legacy client without OAuth has neither.
+#[cfg(any(not(feature = "legacy-spec"), feature = "client-oauth"))]
 mod headers;
 mod send;
 mod sse;
 
 #[cfg(not(feature = "legacy-spec"))]
 use abort::*;
+#[cfg(any(not(feature = "legacy-spec"), feature = "client-oauth"))]
 use headers::*;
 use send::*;
 use sse::*;

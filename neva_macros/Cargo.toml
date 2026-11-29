@@ -23,11 +23,12 @@ workspace = true
 quote = "1.0.47"
 syn = { version = "3.0.10", features = ["full"] }
 proc-macro2 = "1.0.107"
-serde_json = "1.0.154"
+serde_json = { version = "1.0.154", optional = true }
 
 [features]
 default = []
-server = []
+# `serde_json` reads the JSON literals the server attributes take.
+server = ["dep:serde_json"]
 client = []
 
 # Forwarded from neva. Enables the MCP Apps attributes -- `ui` / `visibility`

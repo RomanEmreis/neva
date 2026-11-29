@@ -141,9 +141,10 @@ impl HttpEngine for VolgaEngine {
             .shutdown_on(async move { shutdown.cancelled().await });
 
         let rules = match self.auth {
-            Some(auth) => {
-                #[cfg(feature = "server-oauth")]
-                let mut auth = auth;
+            Some(mut auth) => {
+                // An HMAC secret `set_decoding_key` refused is a config
+                // error: the server must not serve without its key.
+                auth.check_decoding_key()?;
                 // In OAuth issuer mode, default the token checks to the
                 // MCP contract: `aud` must contain the canonical resource
                 // URI (RFC 8707) and `iss` must match the issuer.
@@ -277,5 +278,45 @@ mod tests {
 
         let empty = read_body(HttpBody::empty()).await.expect("a body");
         assert!(empty.is_empty());
+    }
+
+    /// An empty HMAC secret is a failed start, not a panic and not a server
+    /// that takes tokens anyone can sign (#186).
+    #[tokio::test]
+    async fn an_empty_secret_fails_the_start() {
+        use super::{AuthConfig, HttpContext, HttpEngine, VolgaEngine};
+        use crate::transport::http::core::origin::OriginPolicy;
+        use std::{sync::Arc, time::Duration};
+        use tokio_util::sync::CancellationToken;
+
+        let (inbound_tx, _inbound_rx) = tokio::sync::mpsc::channel(1);
+        let ctx = HttpContext {
+            addr: "127.0.0.1:0".into(),
+            endpoint: "/mcp".into(),
+            pending: Arc::new(dashmap::DashMap::new()),
+            sse_registry: Arc::new(crate::shared::SseSessionRegistry::new(8)),
+            inbound_tx,
+            sse_live_queue_capacity: 8,
+            sse_log_queue_capacity: 8,
+            origin_policy: OriginPolicy::Any,
+            scope_gate: Default::default(),
+            #[cfg(feature = "server-oauth")]
+            oauth: None,
+        };
+        let engine = VolgaEngine {
+            auth: Some(AuthConfig::default().set_decoding_key(b"")),
+            #[cfg(feature = "server-tls")]
+            tls: None,
+        };
+
+        // A server that started anyway would serve until cancelled.
+        let err = tokio::time::timeout(
+            Duration::from_secs(5),
+            engine.run(ctx, CancellationToken::new()),
+        )
+        .await
+        .expect("the engine returns instead of serving")
+        .expect_err("an empty secret fails the start");
+        assert!(err.to_string().contains("set_decoding_key"), "{err}");
     }
 }

@@ -1,5 +1,6 @@
 //! Authentication and Authorization configuration tools
 
+use crate::error::{Error, ErrorCode};
 use crate::transport::http::core::types::DefaultClaims;
 use std::fmt::Debug;
 #[cfg(feature = "server-oauth")]
@@ -34,6 +35,11 @@ pub struct AuthConfig<C: AuthClaims = DefaultClaims> {
 
     authorizer: Authorizer<C>,
 
+    /// Why [`set_decoding_key`](Self::set_decoding_key) refused its secret,
+    /// kept for the server start to fail with: the setter returns `Self`, so
+    /// it has nowhere else to put the error.
+    key_error: Option<Error>,
+
     /// Whether the user configured an audience themselves (via
     /// [`with_aud`](Self::with_aud) / [`with_resource`](Self::with_resource) /
     /// [`with_resources`](Self::with_resources)) -- suppresses the
@@ -64,6 +70,7 @@ impl Default for AuthConfig {
         Self {
             inner: BearerAuthConfig::default(),
             authorizer: default_auth_rules(),
+            key_error: None,
             #[cfg(feature = "server-oauth")]
             aud_configured: false,
             #[cfg(feature = "server-oauth")]
@@ -88,6 +95,13 @@ impl<C: AuthClaims> AuthConfig<C> {
     /// For a public key, such as the one an authorization server signs its
     /// access tokens with, use [`with_decoding_key`](Self::with_decoding_key).
     ///
+    /// An empty secret fails the server start: with an empty key anyone can
+    /// sign a token the server accepts. The server logs the error and stops,
+    /// as it does for the other auth configuration mistakes, so a secret read
+    /// with a fallback to an empty string never serves. RFC 7518 (section
+    /// 3.2) asks for a secret at least as long as the hash output: 32 bytes
+    /// for `HS256`.
+    ///
     /// # Example
     /// ```no_run
     /// use neva::App;
@@ -99,8 +113,17 @@ impl<C: AuthClaims> AuthConfig<C> {
     ///         )
     ///     );
     /// ```
-    pub fn set_decoding_key(self, secret: &[u8]) -> Self {
-        self.with_decoding_key(DecodingKey::from_secret(secret))
+    pub fn set_decoding_key(mut self, secret: &[u8]) -> Self {
+        match DecodingKey::try_from_secret(secret) {
+            Ok(key) => self.with_decoding_key(key),
+            Err(err) => {
+                self.key_error = Some(Error::new(
+                    ErrorCode::InternalError,
+                    format!("`set_decoding_key` refused the HMAC secret: {err}"),
+                ));
+                self
+            }
+        }
     }
 
     /// Specifies the key to validate a JWT with: an HMAC secret, or the
@@ -120,6 +143,12 @@ impl<C: AuthClaims> AuthConfig<C> {
     ///
     /// A static key and OAuth issuer mode (`with_oauth`) exclude each
     /// other: a server configured with both fails to start.
+    ///
+    /// The key is built by the caller, so a key the caller cannot build is
+    /// theirs to handle: `DecodingKey::from_secret` panics on an empty
+    /// secret, and `DecodingKey::try_from_secret` returns the error instead.
+    /// [`set_decoding_key`](Self::set_decoding_key) turns it into a failed
+    /// server start.
     ///
     /// # Example
     /// ```no_run
@@ -141,6 +170,9 @@ impl<C: AuthClaims> AuthConfig<C> {
     /// ```
     pub fn with_decoding_key(mut self, key: DecodingKey) -> Self {
         self.inner = self.inner.set_decoding_key(key);
+        // The last key configured is the one validating tokens, so a secret
+        // refused before it no longer fails the start.
+        self.key_error = None;
         self
     }
 
@@ -446,13 +478,21 @@ impl<C: AuthClaims> AuthConfig<C> {
         }
     }
 
+    /// Fails with the error [`set_decoding_key`](Self::set_decoding_key)
+    /// kept, if it refused its secret: a server without the key it was
+    /// configured with must not start.
+    pub(crate) fn check_decoding_key(&mut self) -> Result<(), Error> {
+        match self.key_error.take() {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
+
     /// Takes the Volga-facing OAuth issuer configuration out, validating
     /// it: `with_oauth` without `with_issuer`, or next to a static decoding
     /// key, is a configuration error that must fail startup.
     #[cfg(feature = "server-oauth")]
-    pub(crate) fn take_oauth(&mut self) -> Result<Option<VolgaOAuthConfig>, crate::error::Error> {
-        use crate::error::{Error, ErrorCode};
-
+    pub(crate) fn take_oauth(&mut self) -> Result<Option<VolgaOAuthConfig>, Error> {
         let Some(oauth) = self.oauth.take() else {
             return Ok(None);
         };
@@ -690,6 +730,46 @@ mod tests {
             .with_oauth(|o| o.with_issuer("https://auth.example.com"))
             .set_decoding_key(b"secret");
         assert!(auth.take_oauth().is_err());
+    }
+
+    #[test]
+    fn an_empty_secret_is_kept_to_fail_the_start() {
+        // no panic here, in the `with_auth` closure
+        let mut auth = AuthConfig::default().set_decoding_key(b"");
+        assert!(auth.inner.decoding_key().is_none());
+
+        let err = auth.check_decoding_key().unwrap_err();
+        assert!(err.to_string().contains("set_decoding_key"), "{err}");
+        assert!(err.to_string().contains("empty"), "{err}");
+    }
+
+    #[test]
+    fn a_secret_set_after_an_empty_one_replaces_it() {
+        let mut auth = AuthConfig::default()
+            .set_decoding_key(b"")
+            .set_decoding_key(b"secret");
+        assert!(auth.check_decoding_key().is_ok());
+        assert!(auth.inner.decoding_key().is_some());
+
+        let mut auth = AuthConfig::default()
+            .set_decoding_key(b"")
+            .with_decoding_key(DecodingKey::from_secret(b"secret"));
+        assert!(auth.check_decoding_key().is_ok());
+    }
+
+    #[test]
+    fn an_empty_secret_after_a_good_one_still_fails() {
+        let mut auth = AuthConfig::default()
+            .set_decoding_key(b"secret")
+            .set_decoding_key(b"");
+        assert!(auth.check_decoding_key().is_err());
+    }
+
+    #[test]
+    fn a_secret_is_not_an_error() {
+        let mut auth = AuthConfig::default().set_decoding_key(b"secret");
+        assert!(auth.check_decoding_key().is_ok());
+        assert!(AuthConfig::default().check_decoding_key().is_ok());
     }
 
     #[test]

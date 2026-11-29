@@ -116,6 +116,14 @@ pub mod testing;
 pub mod transport;
 pub mod types;
 
+// `server` enables `chacha20poly1305` and `sha2` for the MRTR `requestState`
+// codec (`types/mrtr/state.rs`), which `legacy-spec` compiles out. Features
+// are additive, so a legacy server build still has them as dependencies with
+// nothing referring to them, and cargo's `unused_dependencies` lint says so.
+// These imports refer to them in exactly that build, and bind no name.
+#[cfg(all(feature = "server", feature = "legacy-spec"))]
+use {chacha20poly1305 as _, sha2 as _};
+
 /// The integration tests' ports and wait, for the unit tests that start a
 /// server too: one copy, in `tests/common.rs`.
 #[cfg(all(test, feature = "http-server-volga", feature = "http-client"))]
@@ -521,7 +529,7 @@ pub mod prelude {
     #[cfg(feature = "server-macros")]
     pub use crate::{completion, handler, prompt, resource, resources, tool};
 
-    #[cfg(feature = "di")]
+    #[cfg(all(feature = "di", feature = "server"))]
     pub use crate::di::Dc;
 
     #[cfg(feature = "tasks")]

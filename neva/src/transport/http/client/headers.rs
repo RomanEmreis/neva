@@ -294,15 +294,12 @@ pub(super) fn bearer_challenges(value: &str) -> Vec<String> {
 /// is what an unsupported scheme means (RFC 9110 section 11.6.1).
 #[cfg(feature = "client-oauth")]
 fn is_understood_scheme(scheme: &str) -> bool {
-    if scheme.eq_ignore_ascii_case(volga_oauth_client::auth_scheme::BEARER) {
+    #[cfg(feature = "client-oauth-dpop")]
+    if scheme.eq_ignore_ascii_case(volga_oauth_client::auth_scheme::DPOP) {
         return true;
     }
 
-    #[cfg(feature = "client-oauth-dpop")]
-    return scheme.eq_ignore_ascii_case(volga_oauth_client::auth_scheme::DPOP);
-
-    #[cfg(not(feature = "client-oauth-dpop"))]
-    false
+    scheme.eq_ignore_ascii_case(volga_oauth_client::auth_scheme::BEARER)
 }
 
 /// Splits a header value on the commas that separate list elements -- the ones
