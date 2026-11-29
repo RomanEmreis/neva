@@ -567,6 +567,11 @@ impl RequestHandler {
                     }
                 }
             }
+            // Ended by the transport rather than by its cancellation, the loop
+            // cancels it now, as `App::run` does: a request sent after this
+            // fails at once instead of waiting out its timeout for an answer
+            // nothing is left to read (#179).
+            token.cancel();
             // The transport is gone -- a stdio peer exited, or the connection
             // was cancelled -- so nothing can complete these any more. Left
             // alone, a `subscriptions/listen` slot would hold its holder
@@ -1239,6 +1244,39 @@ mod tests {
             .await
             .expect("cancellation must unblock the pending request");
         assert!(result.is_err(), "the aborted request must surface an error");
+    }
+
+    /// <https://github.com/RomanEmreis/neva/issues/179>: a stdio server that
+    /// exits ends the stream, so neither the request it took with it nor one
+    /// sent once it is gone waits out the request timeout.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stdio_server_that_exits_fails_requests_at_once() {
+        use tokio::time::{Duration, timeout};
+
+        // Reads one line, the first request, and exits without answering it.
+        let mut options = McpOptions::default()
+            .with_stdio("sh", ["-c", "read line"])
+            .with_timeout(Duration::from_secs(60));
+        let Ok((transport, handle)) = options.start_transport() else {
+            panic!("`sh` must be spawnable");
+        };
+        let handler = RequestHandler::new(transport, &options, Arc::default(), handle.token);
+
+        for (id, when) in [(1, "in flight"), (2, "sent after the server exited")] {
+            let req = Request::new(Some(RequestId::Number(id)), "ping", None::<()>);
+            let result = timeout(Duration::from_secs(5), handler.send_request(req))
+                .await
+                .unwrap_or_else(|_| panic!("a request {when} must fail at once"));
+            let Err(err) = result else {
+                panic!("nothing can answer a request {when}");
+            };
+            assert_ne!(
+                err.code,
+                ErrorCode::Timeout,
+                "a request {when} must not fail as a timeout: {err}"
+            );
+        }
     }
 
     #[tokio::test]

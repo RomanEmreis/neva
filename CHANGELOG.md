@@ -96,6 +96,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   non-numeric `total` is left out (#137).
 * A stopped stdio server did not exit while its client was not reading its
   stdout. It now exits when the shutdown budget runs out (#138).
+* A stdio peer that closed its end went unnoticed. When a client's server
+  exited, a request it had not answered, and any sent after, waited out the
+  request timeout. `App::run` over stdio did not return once stdin closed. It
+  now returns when stdin closes, the stdio transport's shutdown signal, after
+  answering the requests it had already read, within the shutdown drain
+  budget (#179).
 
 ## 0.9.0
 

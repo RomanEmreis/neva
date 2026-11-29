@@ -280,7 +280,9 @@ impl TestClient {
         };
 
         let connected = tokio::select! {
-            connected = this.client.connect() => connected,
+            // The server first: one that stopped also closed the pipe, which
+            // fails the handshake at once (#179), so both can be ready.
+            biased;
             ended = &mut this.server.task => {
                 return Err(match ended {
                     Err(err) if err.is_panic() => resume_unwind(err.into_panic()),
@@ -290,6 +292,7 @@ impl TestClient {
                     ),
                 });
             }
+            connected = this.client.connect() => connected,
         };
 
         connected.map(|()| this)
@@ -298,29 +301,24 @@ impl TestClient {
     /// A handle that stops the server without disconnecting the client, for a
     /// test of what the client sees when the server goes away.
     ///
-    /// What it sees is its request timeout. The client's reader stops at the
-    /// end of the pipe, but nothing tells the requests waiting on it, so a
-    /// call in flight when the server stops, or made after, fails with
-    /// `Request timed out` once the client's
-    /// [`with_timeout`](crate::client::options::McpOptions::with_timeout) has
-    /// passed: ten seconds unless set. Give such a test a short one
+    /// What it sees is a closed connection. The server's end of the pipe
+    /// closes, so a call in flight when the server stops, or made after,
+    /// fails at once with an `InternalError` instead of waiting out the
+    /// client's
+    /// [`with_timeout`](crate::client::options::McpOptions::with_timeout)
     /// (<https://github.com/RomanEmreis/neva/issues/179>).
     ///
     /// # Examples
     /// ```
     /// # #[tokio::main(flavor = "current_thread")]
     /// # async fn main() {
-    /// use neva::{App, Client, testing::TestClient};
+    /// use neva::{App, testing::TestClient};
     /// use std::time::Duration;
     ///
     /// let mut app = App::new();
     /// app.map_tool("ping", || async { "pong" });
     ///
-    /// // A short timeout, since that is what a call to a server that is gone
-    /// // waits out.
-    /// let client = Client::new()
-    ///     .with_options(|opt| opt.with_timeout(Duration::from_millis(200)));
-    /// let client = TestClient::connect_with(app, client).await.expect("connect");
+    /// let client = TestClient::connect(app).await.expect("connect");
     ///
     /// client.shutdown_handle().shutdown();
     /// // Let the server finish stopping.
