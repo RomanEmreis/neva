@@ -35,7 +35,7 @@ async fn get_file_info(ctx: Context, name: String) -> Result<Content, Error> {
         .next()
         .ok_or_else(missing)
         .and_then(|r| r.json::<Resource>())
-        .map(|r| Content::link(r))
+        .map(Content::link)
 }
 
 fn get_res_info(uri: Uri, name: String) -> Resource {

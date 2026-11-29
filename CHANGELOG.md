@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `DecodingKey::try_from_secret` returns the error.
 
 ### Fixed
+* A build with `di` and without `server` did not compile.
 * The signal watcher that `App::run` and `Client::connect` start ends when the
   token it watches is cancelled another way (a `ShutdownHandle`,
   `Client::disconnect`) instead of running on (#178).

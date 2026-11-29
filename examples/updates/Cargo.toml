@@ -7,3 +7,6 @@ publish = false
 [dependencies]
 neva = { path = "../../neva", features = ["server-macros", "tracing"] }
 tokio = { version = "1.47.1", features = ["full"] }
+
+[lints]
+workspace = true

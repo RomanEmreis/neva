@@ -237,7 +237,10 @@ impl PeerMode {
 
 /// MRTR-eligible client requests (the only ones that may receive an
 /// `InputRequiredResult`).
-#[cfg(not(feature = "legacy-spec"))]
+#[cfg(all(
+    not(feature = "legacy-spec"),
+    any(feature = "server", feature = "client")
+))]
 pub(crate) fn is_mrtr_method(method: &str) -> bool {
     matches!(
         method,

@@ -13,3 +13,6 @@ homepage = "https://romanemreis.github.io/neva-docs/"
 [dependencies]
 neva = { path = "../../neva", features = ["server-macros", "registry"] }
 tokio = { version = "1.47.1", features = ["full"] }
+
+[lints]
+workspace = true

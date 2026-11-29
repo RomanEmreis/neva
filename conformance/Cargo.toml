@@ -41,3 +41,6 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 # run with `--requirements 2025-11-25` at the version pinned in
 # `.conformance-version`; see conformance/README.md.
 legacy-spec = ["neva/legacy-spec"]
+
+[lints]
+workspace = true

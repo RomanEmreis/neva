@@ -356,7 +356,14 @@ impl OAuthClientConfig {
     /// flow that reached the token endpoint with a freshly minted public
     /// client would have nothing to authenticate with. Pair this with
     /// [`with_client_secret`](Self::with_client_secret) or, better,
-    /// [`with_private_key_jwt`](Self::with_private_key_jwt).
+    #[cfg_attr(
+        feature = "client-oauth-jwt",
+        doc = "[`with_private_key_jwt`](Self::with_private_key_jwt)."
+    )]
+    #[cfg_attr(
+        not(feature = "client-oauth-jwt"),
+        doc = "`with_private_key_jwt` (feature `client-oauth-jwt`)."
+    )]
     ///
     /// No refresh token is issued (RFC 6749 section 4.4.3), so re-running the
     /// grant is how the session renews -- which it does on its own, without a
@@ -586,7 +593,14 @@ impl OAuthClientConfig {
     /// deliver anywhere.
     ///
     /// The `grant_types` follow whichever grant is configured, and a
-    /// [`with_private_key_jwt`](Self::with_private_key_jwt) key is published
+    #[cfg_attr(
+        feature = "client-oauth-jwt",
+        doc = "[`with_private_key_jwt`](Self::with_private_key_jwt) key is published"
+    )]
+    #[cfg_attr(
+        not(feature = "client-oauth-jwt"),
+        doc = "`with_private_key_jwt` key (feature `client-oauth-jwt`) is published"
+    )]
     /// as the document's `token_endpoint_auth_method`. That is what lets a
     /// client with no pre-registration authenticate at all: the server
     /// dereferences one URL and learns both who the client is and which key

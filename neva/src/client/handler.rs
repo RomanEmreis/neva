@@ -246,6 +246,19 @@ impl RequestHandler {
         RequestId::Number(id)
     }
 
+    /// Returns a reference to the pending request queue
+    ///
+    /// Only the tests look: every send releases its own slot through a guard.
+    #[inline]
+    #[cfg(all(
+        test,
+        feature = "http-client",
+        any(feature = "http-server-volga", not(feature = "legacy-spec"))
+    ))]
+    pub(super) fn pending(&self) -> &RequestQueue {
+        &self.pending
+    }
+
     /// Returns the request timeout duration
     #[inline]
     pub(super) fn timeout(&self) -> Duration {
@@ -256,15 +269,6 @@ impl RequestHandler {
     #[inline]
     pub(super) fn cancellation(&self) -> CancellationToken {
         self.token.clone()
-    }
-
-    /// Returns a reference to the pending request queue
-    ///
-    /// Only the tests look: every send releases its own slot through a guard.
-    #[cfg(all(test, feature = "http-client"))]
-    #[inline]
-    pub(super) fn pending(&self) -> &RequestQueue {
-        &self.pending
     }
 
     /// Sends a request to MCP server

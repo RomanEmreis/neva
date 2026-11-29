@@ -529,7 +529,7 @@ pub mod prelude {
     #[cfg(feature = "server-macros")]
     pub use crate::{completion, handler, prompt, resource, resources, tool};
 
-    #[cfg(feature = "di")]
+    #[cfg(all(feature = "di", feature = "server"))]
     pub use crate::di::Dc;
 
     #[cfg(feature = "tasks")]
