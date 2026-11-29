@@ -926,8 +926,8 @@ fn is_transport_url(url: &str) -> bool {
 /// The schema's `format: uri`, with an `http` or `https` scheme -- every URI
 /// field a manifest carries.
 ///
-/// Answered by [`http::Uri`], which neva links unconditionally, rather than by
-/// a parser written here: URI syntax has more corners than it looks (an IPv6
+/// Answered by [`http::Uri`], which every HTTP build links and `registry` links
+/// for a stdio one, rather than by a parser written here: URI syntax has more corners than it looks (an IPv6
 /// literal's brackets, a scheme's case, what may appear in an authority) and
 /// each one was a separate bug in the hand-rolled version this replaced.
 ///

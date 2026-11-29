@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 * The request span records `mcp_session_id` through `Display`.
 * The HTTP server's own `401`, `403`, `404` and `405` carry a short text
   body, Volga's, where they had none.
+* `tokio`, `tokio-util`, `dashmap` and `http` are optional dependencies: a
+  build with none of `server`, `client`, `tasks` and `tracing` compiles none of
+  them, and a stdio server or client does not compile `http`. `http-client` no
+  longer pulls in `tokio-stream`, which only the HTTP server uses, and
+  `neva_macros` compiles `serde_json` only for the server macros.
 * jsonschema 0.63, nix 0.32, tokio 1.54, uuid 1.29.
 
 ### Changed (breaking)

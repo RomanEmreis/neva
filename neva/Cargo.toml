@@ -21,20 +21,18 @@ base64 = "0.23.1"
 bytes = "1.12.2"
 sha2 = { version = "0.11.2", optional = true }
 chrono = { version = "0.4.45", features = ["serde"] }
-dashmap = "6.2.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
-http = "1.5.0"
 http-body-util = { version = "0.1.5", optional = true }
 memchr = "2.8.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 schemars = { version = "1.2.3" }
-tokio = { version = "1.54.1", features = ["sync", "io-std", "io-util", "rt", "time", "macros"] }
-tokio-util = "0.7.19"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
 # optional
 chacha20poly1305 = { version = "0.11.0", optional = true }
+dashmap = { version = "6.2.1", optional = true }
+http = { version = "1.5.0", optional = true }
 inventory = { version = "0.3.25", optional = true }
 jsonschema = { version = "0.63.2", optional = true }
 once_cell = { version = "1.21.4", features = ["std"], optional = true }
@@ -42,7 +40,9 @@ reqwest = { version = "0.13.5", features = ["stream", "json"], optional = true }
 sse-stream = { version = "0.3.0", optional = true }
 # Types and the `Toolbox` trait only: no hyper, no TLS.
 svir = { version = "0.2.1", default-features = false, optional = true }
+tokio = { version = "1.54.1", features = ["sync", "io-std", "io-util", "rt", "time", "macros"], optional = true }
 tokio-stream = { version = "0.1.19", optional = true }
+tokio-util = { version = "0.7.19", optional = true }
 tracing = { version = "0.1.44", optional = true }
 tracing-subscriber = { version = "0.3.23", features = ["fmt", "json"], optional = true }
 url = { version = "2.5.8", optional = true }
@@ -71,16 +71,17 @@ default = []
 full = ["server-full", "client-full"]
 di = ["dep:volga-di"]
 macros = ["dep:neva_macros", "dep:inventory"]
-tasks = []
+tasks = ["dep:tokio"]
 # `neva::testing`: drive an `App` from a test with no process and no port.
 testing = ["server", "client"]
 # MCP Apps (SEP-1865): `ui://` resources and the `_meta.ui` blocks that bind a
 # tool to one. Additive, no new dependencies.
 apps = ["neva_macros?/apps"]
-tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:once_cell", "volga?/tracing"]
-# `server.json` manifests for the MCP Registry. Types and a validator, no new
-# dependencies -- opt-in so an embedded server does not carry them.
-registry = ["server"]
+tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:once_cell", "dep:dashmap", "dep:tokio", "volga?/tracing"]
+# `server.json` manifests for the MCP Registry. Types and a validator -- opt-in
+# so an embedded server does not carry them. The validator parses URIs with
+# `http::Uri`: `http` is in every HTTP build, and a stdio server gets it here.
+registry = ["server", "dep:http"]
 # The svir bridge: MCP tools handed to a model as a `svir::Toolbox`. With
 # `apps` on as well, a tool MCP Apps hides from the model is never offered to
 # it. Not in the `-full` sets while svir is 0.x: its breaking releases would
@@ -94,14 +95,15 @@ server-tls = ["http-server-volga", "volga?/tls", "volga?/dev-cert"]
 server-oauth = ["http-server", "dep:volga-oauth-core", "volga?/oauth-client"]
 # Engine-agnostic Streamable HTTP abstractions. Enable this and implement
 # `HttpEngine` for your own stack (e.g. axum, hyper). No Volga in deps.
-http-server = ["server", "dep:tokio-stream"]
+http-server = ["server", "dep:http", "dep:tokio-stream"]
 # Default Volga adapter — pulls Volga as a dep and provides VolgaEngine.
 http-server-volga = ["http-server", "dep:volga", "dep:http-body-util"]
 # `chacha20poly1305` + `sha2` back the MRTR `requestState` sealing codec
 # (`types/mrtr/state.rs`), which is server-only and compiled out under
 # `legacy-spec`. Cargo features are additive, so they cannot be un-enabled by
-# `legacy-spec`; a legacy server build simply never links them.
-server = ["tokio/signal", "tokio/rt-multi-thread", "dep:chacha20poly1305", "dep:sha2"]
+# `legacy-spec`; a legacy server build never links them, and `lib.rs` refers
+# to them there so that cargo does not report them as unused.
+server = ["dep:tokio", "tokio/signal", "tokio/rt-multi-thread", "dep:tokio-util", "dep:dashmap", "dep:chacha20poly1305", "dep:sha2"]
 
 # client
 client-full = ["client-macros", "tracing", "http-client", "client-tls", "client-oauth", "client-oauth-jwt", "client-oauth-dpop", "tasks", "apps"]
@@ -121,8 +123,8 @@ client-oauth-jwt = ["client-oauth", "volga-oauth-client?/private-key-jwt"]
 # backend, and a client presenting bearer tokens has no use for it.
 client-oauth-dpop = ["client-oauth", "volga-oauth-client?/dpop"]
 client-tls = ["reqwest?/rustls"]
-http-client = ["client", "dep:reqwest", "dep:sse-stream", "dep:tokio-stream", "dep:once_cell"]
-client = ["dep:windows", "dep:nix", "dep:jsonschema", "tokio/process", "tokio/signal", "tokio/rt-multi-thread"]
+http-client = ["client", "dep:http", "dep:reqwest", "dep:sse-stream", "dep:once_cell"]
+client = ["dep:tokio", "tokio/process", "tokio/signal", "tokio/rt-multi-thread", "dep:tokio-util", "dep:dashmap", "dep:windows", "dep:nix", "dep:jsonschema"]
 
 # Opt-in legacy protocol profile: MCP 2024-11-05 .. 2025-11-25.
 # The default build targets MCP 2026-07-28; enabling this flag compiles that
