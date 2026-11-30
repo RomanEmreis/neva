@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   as a request (#140).
 * An object that is not a message fails with "not a JSON-RPC request, response
   or notification" (#140).
+* Registered tools and prompts are shared with each call instead of copied
+  into it (#141).
 * `next(ctx)` returns a placeholder (the request's id, a `null` result) once
   the request is answered. It is not sent.
 * Under 2026-07-28 the per-`POST` correlation id is a process-unique counter

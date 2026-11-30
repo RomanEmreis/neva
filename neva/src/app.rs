@@ -1053,12 +1053,14 @@ are bounded by [`with_shutdown_drain`](Self::with_shutdown_drain)."
             .tools
             .as_ref()
             .values()
+            .map(Arc::as_ref)
             .find_map(Tool::arg_name_conflict)
             .or_else(|| {
                 self.options
                     .prompts
                     .as_ref()
                     .values()
+                    .map(Arc::as_ref)
                     .find_map(Prompt::arg_name_conflict)
             });
 
