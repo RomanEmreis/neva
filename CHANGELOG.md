@@ -8,40 +8,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## 0.10.0
 
 ### Added
-* `neva::testing` (feature `testing`): `TestClient` runs an `App` on the
-  current runtime and connects a `Client` to it over an in-memory pipe, with no
-  process and no port (#134).
+* `neva::testing` (feature `testing`): `TestClient` connects a `Client` to an
+  `App` over an in-memory pipe (#134).
 
 ### Changed
-* Less work per request on the server (#137): extractors read the request in
-  place instead of copying it, tool arguments are not cloned to be
-  deserialized, the MRTR request binding is computed only for a round that
-  needs it, a tool's `x-mcp-header` set is read once at registration, and the
-  HTTP intake copies the request headers once. Under 2026-07-28 an event inside
-  a request that asked for no `logLevel` is dropped before its notification is
-  built. A whole `tools/call` (bench `request_path`) is about 5% faster for a
-  small call and 29% for a 15 KB one.
-* The stdio writer flushes once per burst of queued messages instead of once
-  per message, and serializes into one reused buffer instead of a new `Vec`
-  per message (#138). A burst of 20,000 notifications reaches the server's
-  stdout about 40 times faster; a message on its own is still written and
-  flushed at once.
-* The stdio reader and writer give back what a message over 1 MiB grew their
-  buffers by, instead of keeping it for the life of the process (#138).
-* A stdio server writes its stdout from a thread of its own instead of
-  through tokio's blocking pool (#138). 20,000 `tools/list` round trips cost
-  the server 0.50 s of CPU instead of 0.95 s.
-* The client's receive loop no longer awaits handlers: notifications reach
-  their handlers in order, from a task of their own, and each server request is
-  answered on a task of its own (#139). A call can return before the handler
-  has run for a notification that arrived ahead of its answer.
-* A pending client request is timed by its own wait alone. The deadline queue
-  every answer locked, and the periodic sweep of it, are gone (#139).
-* Fewer copies per client call (#139): a method other than `tools/call`,
-  `prompts/get` and `resources/read` no longer copies its params for an MRTR
-  round, a batched request copies them only for a round that is re-issued, and
-  the `Mcp-Param-*` headers and `Tool::validate` read the arguments and the
-  output schema in place.
+* Server request path (#137): extractors read the request in place, tool
+  arguments are not cloned, the MRTR binding is computed only when needed, a
+  tool's `x-mcp-header` set is read at registration, HTTP intake copies headers
+  once. `tools/call` is 5% faster (small) and 29% faster (15 KB).
+* Under 2026-07-28, tracing events of a request without `logLevel` are dropped
+  before a notification is built (#137).
+* The stdio writer flushes once per burst and serializes into one reused
+  buffer (#138). 20,000 notifications: about 40x faster.
+* The stdio reader and writer release buffer growth from messages over 1 MiB
+  (#138).
+* A stdio server writes stdout from a dedicated thread instead of tokio's
+  blocking pool (#138). 20,000 `tools/list`: 0.50 s CPU instead of 0.95 s.
+* The client's receive loop no longer awaits handlers: notifications are
+  handled in order on a task of their own, each server request on its own task
+  (#139). A call can return before a notification received ahead of its answer
+  is handled.
+* A pending client request is timed by its own wait; the shared deadline queue
+  and its sweep are removed (#139).
+* Client calls copy params less (#139): only `tools/call`, `prompts/get` and
+  `resources/read` copy them for MRTR, a batched request only when re-issued;
+  `Mcp-Param-*` headers and `Tool::validate` read in place.
 * `Message`, `MessageEnvelope`, `Response` and `MessageBatch` are decoded in
   one pass instead of through `#[serde(untagged)]` (#140). Notifications parse
   2.2-2.6x faster, responses 1.5-1.7x, requests 1.3x, batches 2.4x.
@@ -49,52 +40,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   as a request (#140).
 * An object that is not a message fails with "not a JSON-RPC request, response
   or notification" (#140).
-* What `next(ctx)` returns to a middleware once the request is answered is a
-  placeholder with the request's id and a `null` result. It is not sent.
+* `next(ctx)` returns a placeholder (the request's id, a `null` result) once
+  the request is answered. It is not sent.
 * Under 2026-07-28 the per-`POST` correlation id is a process-unique counter
-  rather than a random UUID. It never leaves the process.
+  instead of a random UUID.
 * The request span records `mcp_session_id` through `Display`.
-* The HTTP server's own `401`, `403`, `404` and `405` carry a short text
-  body, Volga's, where they had none.
-* `tokio`, `tokio-util`, `dashmap` and `http` are optional dependencies: a
-  build with none of `server`, `client`, `tasks` and `tracing` compiles none of
-  them, and a stdio server or client does not compile `http`. `http-client` no
-  longer pulls in `tokio-stream`, which only the HTTP server uses, and
-  `neva_macros` compiles `serde_json` only for the server macros.
+* The HTTP server's own `401`, `403`, `404` and `405` carry Volga's short text
+  body.
+* `tokio`, `tokio-util`, `dashmap` and `http` are optional: compiled only with
+  `server`, `client`, `tasks` or `tracing`, and `http` not for stdio.
+  `http-client` no longer depends on `tokio-stream`; `neva_macros` compiles
+  `serde_json` only for the server macros.
 * jsonschema 0.63, nix 0.32, tokio 1.54, uuid 1.29.
 
 ### Changed (breaking)
-* The `svir` bridge speaks svir 0.2: an application using `neva::svir` moves
-  its own `svir` dependency to 0.2 (whose `tls` feature is now `tls-ring`).
+* `neva::svir` uses svir 0.2, whose `tls` feature is `tls-ring`.
 * volga 0.15: `neva::auth`'s `DecodingKey`, `Algorithm`, `Authorizer`,
   `AuthClaims` and `ClaimsDerive` are volga 0.15's.
-  `AuthConfig::set_decoding_key` with an empty secret fails the server start:
-  the server logs the error and stops, as for the other auth configuration
-  errors (#186). `DecodingKey::from_secret` panics on one;
-  `DecodingKey::try_from_secret` returns the error.
+* `AuthConfig::set_decoding_key` with an empty secret fails the server start
+  (#186). `DecodingKey::from_secret` panics on an empty secret,
+  `DecodingKey::try_from_secret` returns an error.
 
 ### Deprecated
-* `spawn_fair!` and `shared::mt::yield_fair`, which neva no longer uses: use
-  `tokio::spawn` and `tokio::task::yield_now` (#139).
+* `spawn_fair!` and `shared::mt::yield_fair`: use `tokio::spawn` and
+  `tokio::task::yield_now` (#139).
 
 ### Fixed
-* A slow notification handler, or a server request whose handler waits, no
-  longer holds up the answers to the client's other calls. Behind one slow
-  enough, those calls timed out with their answers already received (#139).
-* The HTTP client sends a request without yielding first, and on Windows
-  without first sleeping for a timer tick, which held a client there to about
-  60 requests a second (#139).
+* A slow notification handler, or a server-request handler that waits, held up
+  the answers to the client's other calls until they timed out (#139).
+* The HTTP client yielded before every request, and on Windows slept a timer
+  tick, which capped it there at about 60 requests a second (#139).
 * A build with `di` and without `server` did not compile.
-* The signal watcher that `App::run` and `Client::connect` start ends when the
-  token it watches is cancelled another way (a `ShutdownHandle`,
-  `Client::disconnect`) instead of running on (#178).
+* The signal watcher started by `App::run` and `Client::connect` kept running
+  after its token was cancelled another way (`ShutdownHandle`,
+  `Client::disconnect`) (#178).
 * A tracing event on the `progress` target without a `token` or a numeric
-  `value` panicked inside the notification layer, and so inside the handler
-  that emitted it. It now sends nothing; a non-numeric `total` is left out
-  (#137).
-* A stdio server whose client had stopped reading its stdout did not exit
-  once stopped: dropping the runtime waited for the write stuck on the full
-  pipe. It now exits when the shutdown budget runs out (#138).
+  `value` panicked in the notification layer. It now sends nothing; a
+  non-numeric `total` is left out (#137).
+* A stopped stdio server did not exit while its client was not reading its
+  stdout. It now exits when the shutdown budget runs out (#138).
 
 ## 0.9.0
 

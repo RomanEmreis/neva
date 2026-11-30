@@ -44,6 +44,17 @@ Dry and to the point:
   needs a closer look.
 - The description is proportional to the diff: a small change gets a short one.
 
+### The changelog
+
+`CHANGELOG.md` entries are dry and factual: what changed, nothing more.
+
+- Name the API, the behavior or the default that changed, and the issue (`(#N)`).
+- No rationale, no explanation of how it works, no usage, no code samples: those go in
+  the docs and the PR description.
+- One or two lines per entry. A large change is a few such entries, not a paragraph.
+- A speedup may state one measured number. A fix states what was broken, in the past
+  tense.
+
 ## Breaking changes
 
 Breaking changes are welcome, but:
