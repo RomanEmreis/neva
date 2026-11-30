@@ -203,7 +203,7 @@ impl Tools<'_> {
     /// # }
     /// ```
     pub async fn find(&self, name: &str) -> Option<Tool> {
-        self.ctx.options.tools.get(name).await
+        self.ctx.options.tools.get(name).await.as_deref().cloned()
     }
 
     /// The tools named in `names` that this server serves; a name it does not
@@ -228,6 +228,7 @@ impl Tools<'_> {
             .await
             .into_iter()
             .flatten()
+            .map(|tool| Tool::clone(&tool))
             .collect()
     }
 

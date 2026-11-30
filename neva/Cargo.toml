@@ -150,3 +150,10 @@ features = ["full", "svir", "testing"]
 name = "request_path"
 harness = false
 required-features = ["testing"]
+
+# `tools/call` under load, over HTTP and stdio: see
+# https://github.com/RomanEmreis/neva/issues/141.
+[[bench]]
+name = "load"
+harness = false
+required-features = ["testing", "http-server-volga", "http-client"]

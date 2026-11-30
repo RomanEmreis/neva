@@ -680,17 +680,24 @@ impl McpOptions {
     pub(crate) fn add_tool(&mut self, tool: Tool) -> &mut Tool {
         self.tools_capability.get_or_insert_default();
 
-        self.tools.as_mut().entry(tool.name.clone()).or_insert(tool)
+        let tool = self
+            .tools
+            .as_mut()
+            .entry(tool.name.clone())
+            .or_insert_with(|| Arc::new(tool));
+        Arc::make_mut(tool)
     }
 
     /// Adds a resource
     pub(crate) fn add_resource(&mut self, resource: Resource) -> &mut Resource {
         self.resources_capability.get_or_insert_default();
 
-        self.resources
+        let resource = self
+            .resources
             .as_mut()
             .entry(resource.uri.to_string())
-            .or_insert(resource)
+            .or_insert_with(|| Arc::new(resource));
+        Arc::make_mut(resource)
     }
 
     /// Adds a resource template
@@ -705,10 +712,12 @@ impl McpOptions {
 
         self.resource_routes
             .insert(&template.uri_template, name.clone(), handler);
-        self.resources_templates
+        let template = self
+            .resources_templates
             .as_mut()
             .entry(name)
-            .or_insert(template)
+            .or_insert_with(|| Arc::new(template));
+        Arc::make_mut(template)
     }
 
     /// Copies each resource template's roles, permissions and scopes onto the
@@ -798,7 +807,7 @@ impl McpOptions {
                 self.resources
                     .as_mut()
                     .entry(uri.to_string())
-                    .or_insert_with(|| resource.listing());
+                    .or_insert_with(|| Arc::new(resource.listing()));
             }
         }
     }
@@ -846,10 +855,12 @@ impl McpOptions {
     pub(crate) fn add_prompt(&mut self, prompt: Prompt) -> &mut Prompt {
         self.prompts_capability.get_or_insert_default();
 
-        self.prompts
+        let prompt = self
+            .prompts
             .as_mut()
             .entry(prompt.name.clone())
-            .or_insert(prompt)
+            .or_insert_with(|| Arc::new(prompt));
+        Arc::make_mut(prompt)
     }
 
     /// Registers a middleware
@@ -963,9 +974,9 @@ impl McpOptions {
         }
     }
 
-    /// Returns a tool by its name
+    /// Returns a tool by its name, shared with the registry.
     #[inline]
-    pub(crate) async fn get_tool(&self, name: &str) -> Option<Tool> {
+    pub(crate) async fn get_tool(&self, name: &str) -> Option<Arc<Tool>> {
         self.tools.get(name).await
     }
 
@@ -1066,9 +1077,9 @@ impl McpOptions {
             .await
     }
 
-    /// Returns a tool by its name
+    /// Returns a prompt by its name, shared with the registry.
     #[inline]
-    pub(crate) async fn get_prompt(&self, name: &str) -> Option<Prompt> {
+    pub(crate) async fn get_prompt(&self, name: &str) -> Option<Arc<Prompt>> {
         self.prompts.get(name).await
     }
 
@@ -1373,7 +1384,7 @@ impl McpOptions {
         self.tools
             .as_mut()
             .values_mut()
-            .for_each(Tool::read_param_headers);
+            .for_each(|tool| Arc::make_mut(tool).read_param_headers());
         self.tools = self.tools.into_runtime();
         self.prompts = self.prompts.into_runtime();
         self.resources = self.resources.into_runtime();
@@ -2096,12 +2107,12 @@ mod tests {
                     ResourceContents::new("res://restricted/1").with_text("secret")
                 }),
             );
-            options
+            let clock = options
                 .resources_templates
                 .as_mut()
                 .get_mut("clock")
-                .expect("registered")
-                .with_roles(["admin"]);
+                .expect("registered");
+            Arc::make_mut(clock).with_roles(["admin"]);
             options.add_ui_resource(UiResource::new("ui://clock/app.html", "clock", "<html>"));
 
             let options = options.into_runtime();

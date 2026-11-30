@@ -5,18 +5,25 @@
 //! improves LLM prompt-cache hit rates), and cursor pagination is only sound
 //! over a stable total order in the first place. Ordering by key gives both,
 //! and the registries are small enough that the lookup difference is noise.
+//!
+//! Every value sits behind an [`Arc`]: each `tools/call` and `prompts/get`
+//! takes what it runs out of the registry, and a reference count is what that
+//! costs instead of a copy of the schemas, `_meta` and icons. While the app is
+//! being built nothing else holds a value, so the builders reach it mutably
+//! through [`Arc::make_mut`], which does not copy a value it holds alone.
 
 use crate::error::{Error, ErrorCode};
 use crate::types::Cursor;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use tokio::sync::RwLock;
 
 /// Generic collection with 2 states:
 /// - [`Collection::Init`] - initialization state can be mutated without blocking
 /// - [`Collection::Runtime`] - runtime state, the collection can be read by multiple readers and will blocked by only one writer
 pub(crate) enum Collection<T: Clone> {
-    Init(BTreeMap<String, T>),
-    Runtime(RwLock<BTreeMap<String, T>>),
+    Init(BTreeMap<String, Arc<T>>),
+    Runtime(RwLock<BTreeMap<String, Arc<T>>>),
 }
 
 impl<T: Clone> Collection<T> {
@@ -35,9 +42,9 @@ impl<T: Clone> Collection<T> {
         }
     }
 
-    /// Returns a copy of a `value` from the collection by its `key`
+    /// Returns the `value` under `key`, shared with the collection.
     #[inline]
-    pub(crate) async fn get(&self, key: &str) -> Option<T> {
+    pub(crate) async fn get(&self, key: &str) -> Option<Arc<T>> {
         match self {
             Self::Init(map) => map.get(key).cloned(),
             Self::Runtime(lock) => lock.read().await.get(key).cloned(),
@@ -49,8 +56,8 @@ impl<T: Clone> Collection<T> {
     #[cfg(feature = "http-server")]
     pub(crate) async fn read_with<R>(&self, key: &str, f: impl FnOnce(&T) -> R) -> Option<R> {
         match self {
-            Self::Init(map) => map.get(key).map(f),
-            Self::Runtime(lock) => lock.read().await.get(key).map(f),
+            Self::Init(map) => map.get(key).map(Arc::as_ref).map(f),
+            Self::Runtime(lock) => lock.read().await.get(key).map(Arc::as_ref).map(f),
         }
     }
 
@@ -66,12 +73,15 @@ impl<T: Clone> Collection<T> {
                     "Attempt to insert a value during runtime when collection is in the init state",
                 ));
             }
-            Self::Runtime(lock) => lock.write().await.insert(key, value),
+            Self::Runtime(lock) => lock.write().await.insert(key, Arc::new(value)),
         };
         Ok(())
     }
 
     /// Removes an element from this [`Collection`] by a key when it in [`Collection::Runtime`] state.
+    ///
+    /// A call still running keeps its own reference to the value, so the value
+    /// comes back moved out when this was the last one and copied otherwise.
     ///
     /// For the [`Collection::Init`] state - use the `as_mut().remove()` method.
     #[inline]
@@ -85,15 +95,21 @@ impl<T: Clone> Collection<T> {
             }
             Self::Runtime(lock) => lock.write().await.remove(key),
         };
-        Ok(value)
+        Ok(value.map(Arc::unwrap_or_clone))
     }
 
-    /// Return a list of values
+    /// Returns a copy of every value
     #[inline]
     pub(crate) async fn values(&self) -> Vec<T> {
         match self {
-            Self::Init(map) => map.values().cloned().collect(),
-            Self::Runtime(lock) => lock.read().await.values().cloned().collect(),
+            Self::Init(map) => map.values().map(Arc::as_ref).cloned().collect(),
+            Self::Runtime(lock) => lock
+                .read()
+                .await
+                .values()
+                .map(Arc::as_ref)
+                .cloned()
+                .collect(),
         }
     }
 
@@ -105,10 +121,10 @@ impl<T: Clone> Collection<T> {
         page_size: usize,
     ) -> (Vec<T>, Option<Cursor>) {
         match self {
-            Self::Init(map) => Self::collect_page(map.values(), cursor, page_size),
+            Self::Init(map) => Self::collect_page(map.values().map(Arc::as_ref), cursor, page_size),
             Self::Runtime(lock) => {
                 let guard = lock.read().await;
-                Self::collect_page(guard.values(), cursor, page_size)
+                Self::collect_page(guard.values().map(Arc::as_ref), cursor, page_size)
             }
         }
     }
@@ -136,9 +152,9 @@ impl<T: Clone> Collection<T> {
     }
 }
 
-impl<T: Clone> AsMut<BTreeMap<String, T>> for Collection<T> {
+impl<T: Clone> AsMut<BTreeMap<String, Arc<T>>> for Collection<T> {
     #[inline]
-    fn as_mut(&mut self) -> &mut BTreeMap<String, T> {
+    fn as_mut(&mut self) -> &mut BTreeMap<String, Arc<T>> {
         if let Self::Init(map) = self {
             map
         } else {
@@ -147,9 +163,9 @@ impl<T: Clone> AsMut<BTreeMap<String, T>> for Collection<T> {
     }
 }
 
-impl<T: Clone> AsRef<BTreeMap<String, T>> for Collection<T> {
+impl<T: Clone> AsRef<BTreeMap<String, Arc<T>>> for Collection<T> {
     #[inline]
-    fn as_ref(&self) -> &BTreeMap<String, T> {
+    fn as_ref(&self) -> &BTreeMap<String, Arc<T>> {
         if let Self::Init(map) = self {
             map
         } else {
@@ -161,6 +177,7 @@ impl<T: Clone> AsRef<BTreeMap<String, T>> for Collection<T> {
 #[cfg(test)]
 mod ordering_tests {
     use super::Collection;
+    use std::sync::Arc;
 
     /// MCP 2026-07-28: `tools/list` must come back in a deterministic order.
     /// A hash map would satisfy neither "same order twice" across processes nor
@@ -169,7 +186,7 @@ mod ordering_tests {
     async fn values_are_ordered_by_key() {
         let mut c = Collection::<u8>::new();
         for name in ["zeta", "alpha", "mu", "beta"] {
-            c.as_mut().insert(name.to_string(), 0);
+            c.as_mut().insert(name.to_string(), Arc::new(0));
         }
         let c = c.into_runtime();
 
@@ -189,7 +206,8 @@ mod ordering_tests {
     async fn pagination_walks_every_entry_exactly_once() {
         let mut c = Collection::<String>::new();
         for name in ["e", "a", "d", "b", "c"] {
-            c.as_mut().insert(name.to_string(), name.to_string());
+            c.as_mut()
+                .insert(name.to_string(), Arc::new(name.to_string()));
         }
         let c = c.into_runtime();
 
@@ -217,9 +235,9 @@ mod tests {
     #[tokio::test]
     async fn page_values_returns_only_requested_page() {
         let mut collection = Collection::new();
-        collection.as_mut().insert("a".to_string(), 1);
-        collection.as_mut().insert("b".to_string(), 2);
-        collection.as_mut().insert("c".to_string(), 3);
+        collection.as_mut().insert("a".to_string(), Arc::new(1));
+        collection.as_mut().insert("b".to_string(), Arc::new(2));
+        collection.as_mut().insert("c".to_string(), Arc::new(3));
 
         let (items, next_cursor) = collection.page_values(None, 2).await;
 
@@ -230,7 +248,7 @@ mod tests {
     #[tokio::test]
     async fn page_values_returns_empty_page_past_end() {
         let mut collection = Collection::new();
-        collection.as_mut().insert("a".to_string(), 1);
+        collection.as_mut().insert("a".to_string(), Arc::new(1));
 
         let (items, next_cursor) = collection.page_values(Some(Cursor(5)), 2).await;
 
