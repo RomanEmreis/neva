@@ -84,7 +84,22 @@ pub(crate) fn tag_complete(mut result: Value) -> Value {
 }
 
 /// A response message in the JSON-RPC protocol.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// The way a [`Message`] object is: a success when it
+/// carries `result`, otherwise an error when it carries an `error` object. An
+/// `id` it leaves out reads as `"(no id)"`.
+///
+/// # Examples
+///
+/// ```
+/// use neva::types::Response;
+///
+/// let resp: Response = serde_json::from_str(
+///     r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no such method"}}"#
+/// ).unwrap();
+/// assert!(matches!(resp, Response::Err(_)));
+/// ```
+#[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum Response {
     /// A successful response.

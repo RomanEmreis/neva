@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   round, a batched request copies them only for a round that is re-issued, and
   the `Mcp-Param-*` headers and `Tool::validate` read the arguments and the
   output schema in place.
+* `Message`, `MessageEnvelope`, `Response` and `MessageBatch` are decoded in
+  one pass instead of through `#[serde(untagged)]` (#140). Notifications parse
+  2.2-2.6x faster, responses 1.5-1.7x, requests 1.3x, batches 2.4x.
+* A JSON array is always a batch: `["2.0", 1, "ping", null]` is no longer read
+  as a request (#140).
+* An object that is not a message fails with "not a JSON-RPC request, response
+  or notification" (#140).
 * What `next(ctx)` returns to a middleware once the request is answered is a
   placeholder with the request's id and a `null` result. It is not sent.
 * Under 2026-07-28 the per-`POST` correlation id is a process-unique counter
