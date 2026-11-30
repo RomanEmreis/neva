@@ -104,13 +104,7 @@ impl FromStr for RequestId {
 
     #[inline]
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if let Ok(uuid) = uuid::Uuid::parse_str(s) {
-            Ok(RequestId::Uuid(uuid))
-        } else if let Ok(n) = s.parse::<i64>() {
-            Ok(RequestId::Number(n))
-        } else {
-            Ok(RequestId::from(s))
-        }
+        Ok(RequestId::from_segment(s))
     }
 }
 
@@ -191,20 +185,41 @@ impl serde::de::Visitor<'_> for RequestIdVisitor {
 
     #[inline]
     fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
-        if let Ok(uuid) = uuid::Uuid::parse_str(v) {
-            Ok(RequestId::Uuid(uuid))
-        } else if MemChr::contains(v, SEPARATOR) {
-            let parsed = MemChr::split(v, SEPARATOR)
-                .map(|s| s.parse::<RequestId>().map_err(E::custom))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(RequestId::Slice(ArcSlice::from(parsed)))
-        } else {
-            Ok(RequestId::String(ArcStr::from(v)))
-        }
+        Ok(RequestId::from_wire(v))
     }
 }
 
 impl RequestId {
+    /// The id a JSON string names on the wire: a UUID, a slash-separated path
+    /// of ids, or the string itself.
+    ///
+    /// What [`RequestId`]'s `Deserialize` makes of a string, and what the
+    /// one-pass [`Message`](crate::types::Message) decoder makes of an `id`
+    /// member, so that the two cannot drift apart.
+    pub(crate) fn from_wire(v: &str) -> Self {
+        if let Ok(uuid) = uuid::Uuid::parse_str(v) {
+            RequestId::Uuid(uuid)
+        } else if MemChr::contains(v, SEPARATOR) {
+            let parsed = MemChr::split(v, SEPARATOR)
+                .map(RequestId::from_segment)
+                .collect::<Vec<_>>();
+            RequestId::Slice(ArcSlice::from(parsed))
+        } else {
+            RequestId::String(ArcStr::from(v))
+        }
+    }
+
+    /// One segment of a slash-separated id: a UUID, an integer, or a string.
+    fn from_segment(s: &str) -> Self {
+        if let Ok(uuid) = uuid::Uuid::parse_str(s) {
+            RequestId::Uuid(uuid)
+        } else if let Ok(n) = s.parse::<i64>() {
+            RequestId::Number(n)
+        } else {
+            RequestId::from(s)
+        }
+    }
+
     /// Consumes the current [`RequestId`], concatenates it with another one
     /// and returns a new [`RequestId::Slice`]
     pub fn concat(self, request_id: RequestId) -> RequestId {

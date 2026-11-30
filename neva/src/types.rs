@@ -195,6 +195,7 @@ mod capabilities;
 pub mod completion;
 mod content;
 pub mod cursor;
+mod decode;
 pub mod elicitation;
 pub(crate) mod helpers;
 mod icon;
@@ -224,7 +225,33 @@ pub mod tool;
 pub(super) const JSONRPC_VERSION: &str = "2.0";
 
 /// Represents a JSON RPC message that could be either [`Request`] or [`Response`] or [`Notification`] or a [`MessageBatch`]
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// # Decoding
+///
+/// A message is read in one pass: its members are read once, and which of
+/// them are present picks the variant. A JSON array is a [`MessageBatch`]. An
+/// object is the first of [`Request`], a successful [`Response`], an error
+/// [`Response`] and [`Notification`] whose members it has: so an `id` of
+/// `null` is still a request's, and an object carrying both `method` and
+/// `result` is a request when its `id` can be one. Unknown members are
+/// ignored.
+///
+/// Broken JSON fails as a syntax error wherever it is; JSON that is not a
+/// message fails as a data error. The transports tell `ParseError` from
+/// `InvalidRequest` by exactly that.
+///
+/// # Examples
+///
+/// ```
+/// use neva::types::Message;
+///
+/// let msg: Message = serde_json::from_str(r#"{"jsonrpc":"2.0","method":"ping"}"#).unwrap();
+/// assert!(msg.is_notification());
+///
+/// let msg: Message = serde_json::from_str(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).unwrap();
+/// assert!(msg.is_request());
+/// ```
+#[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum Message {
     /// See [`Request`]
@@ -237,18 +264,14 @@ pub enum Message {
     Notification(Notification),
 
     /// See [`MessageBatch`]
-    ///
-    /// # Note
-    /// This variant **must remain last**. `#[serde(untagged)]` tries variants in
-    /// declaration order. A JSON array will always fail to deserialize as the
-    /// object-shaped `Request`, `Response`, and `Notification` variants above,
-    /// so placing `Batch` last is both safe and correct.
     Batch(MessageBatch),
 }
 
 /// Represents a single JSON-RPC message inside a batch.
 /// Batches cannot be nested, so [`Message::Batch`] is excluded.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Decoded the way a [`Message`] object is.
+#[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum MessageEnvelope {
     /// See [`Request`]
@@ -403,55 +426,6 @@ impl Serialize for MessageBatch {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         // `id` and `session_id` are internal -- only the items are sent over the wire.
         self.items.serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for MessageBatch {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // Parse as raw JSON values first so that a single malformed element
-        // does not discard the entire batch (JSON-RPC section 6 requires per-item
-        // Invalid Request responses, not a top-level failure).
-        let raw = Vec::<serde_json::Value>::deserialize(deserializer)?;
-        if raw.is_empty() {
-            return Err(serde::de::Error::custom(
-                "JSON-RPC batch array must not be empty",
-            ));
-        }
-
-        // Every item either deserializes cleanly or produces an error response.
-        // Items without an id use RequestId::Null (JSON-RPC 2.0 section 5.1 requires
-        // `"id": null` when the id cannot be extracted from a malformed request).
-        let items: Vec<MessageEnvelope> = raw
-            .into_iter()
-            .map(|value| {
-                // Extract the id first (while we still own `value`) so that
-                // parse failures can produce a typed Invalid Request response.
-                let id = value
-                    .get("id")
-                    .and_then(|v| serde_json::from_value::<RequestId>(v.clone()).ok())
-                    .unwrap_or(RequestId::Null);
-                match serde_json::from_value::<MessageEnvelope>(value) {
-                    Ok(envelope) => envelope,
-                    Err(_) => MessageEnvelope::Response(Response::error(
-                        id,
-                        crate::error::Error::new(
-                            crate::error::ErrorCode::InvalidRequest,
-                            "Invalid Request",
-                        ),
-                    )),
-                }
-            })
-            .collect();
-
-        Ok(Self {
-            id: RequestId::Uuid(uuid::Uuid::new_v4()),
-            session_id: None,
-            #[cfg(feature = "http-server")]
-            headers: HeaderMap::new(),
-            #[cfg(feature = "http-server")]
-            claims: None,
-            items,
-        })
     }
 }
 

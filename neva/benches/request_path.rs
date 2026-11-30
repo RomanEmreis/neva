@@ -5,6 +5,9 @@
 //! carry the `_meta` a 2026-07-28 client sends with every request.
 //!
 //! - `parse`: the body read as a [`Message`], what every transport does first.
+//! - `parse_inbound`: what a client mostly reads, as a [`Message`]: the same
+//!   body without its `id` (a notification), and a response carrying its
+//!   params as the result (<https://github.com/RomanEmreis/neva/issues/140>).
 //! - `meta`: one full read of the request's `_meta`.
 //! - `call`: the whole round trip through [`TestClient`]: the client builds and
 //!   writes the request, the server parses, dispatches, extracts and answers,
@@ -86,6 +89,26 @@ fn parse(c: &mut Criterion) {
     group.finish();
 }
 
+fn parse_inbound(c: &mut Criterion) {
+    let mut group = c.benchmark_group("parse_inbound");
+    for (label, args) in payloads() {
+        let request: Value = serde_json::from_slice(&body(&args)).expect("a JSON body");
+        let mut notification = request.clone();
+        if let Value::Object(members) = &mut notification {
+            members.remove("id");
+        }
+        let response = json!({ "jsonrpc": "2.0", "id": 42, "result": request["params"] });
+
+        for (kind, msg) in [("notification", notification), ("response", response)] {
+            let bytes = serde_json::to_vec(&msg).expect("a JSON body");
+            group.bench_with_input(BenchmarkId::new(kind, label), &bytes, |b, bytes| {
+                b.iter(|| serde_json::from_slice::<Message>(black_box(bytes)).expect("a message"));
+            });
+        }
+    }
+    group.finish();
+}
+
 fn meta(c: &mut Criterion) {
     let mut group = c.benchmark_group("meta");
     for (label, args) in payloads() {
@@ -128,5 +151,5 @@ fn call(c: &mut Criterion) {
     rt.block_on(client.shutdown()).expect("shutdown");
 }
 
-criterion_group!(benches, parse, meta, call);
+criterion_group!(benches, parse, parse_inbound, meta, call);
 criterion_main!(benches);
