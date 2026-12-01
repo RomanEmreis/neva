@@ -1,13 +1,48 @@
 use super::CallToolRequestParams;
-use crate::types::helpers::extract::HandlerArgs;
+use crate::types::helpers::extract::{
+    Arguments, ArgumentsInRequest, ArgumentsShape, HandlerArgs, RequestArguments,
+};
 use crate::types::request::RequestParamsMeta;
-use serde_json::Value;
-use std::collections::HashMap;
+use serde::Deserialize;
+
+#[cfg(feature = "tasks")]
+use crate::types::TaskMetadata;
 
 impl HandlerArgs for CallToolRequestParams {
     #[inline]
-    fn into_parts(self) -> (Option<HashMap<String, Value>>, Option<RequestParamsMeta>) {
-        (self.args, self.meta)
+    fn into_parts(mut self) -> (Arguments, Option<RequestParamsMeta>) {
+        (Arguments::of(self.args, &mut self.meta), self.meta)
+    }
+}
+
+/// [`CallToolRequestParams`] less `arguments`, with the same names and
+/// defaults.
+#[derive(Deserialize)]
+pub(crate) struct CallToolHead {
+    name: String,
+    #[serde(rename = "arguments", default)]
+    _arguments: Option<ArgumentsShape>,
+    #[cfg(feature = "tasks")]
+    #[serde(default)]
+    task: Option<TaskMetadata>,
+    #[serde(rename = "_meta", default)]
+    meta: Option<RequestParamsMeta>,
+}
+
+impl ArgumentsInRequest for CallToolRequestParams {
+    type Head = CallToolHead;
+
+    #[inline]
+    fn from_head(head: CallToolHead, arguments: RequestArguments) -> Self {
+        let mut meta = head.meta.unwrap_or_default();
+        meta.arguments = Some(arguments);
+        Self {
+            name: head.name,
+            args: None,
+            #[cfg(feature = "tasks")]
+            task: head.task,
+            meta: Some(meta),
+        }
     }
 }
 
@@ -15,7 +50,9 @@ impl HandlerArgs for CallToolRequestParams {
 mod tests {
     use super::*;
     use crate::types::{ArgNames, FromHandlerArgs, Meta, ProgressToken};
+    use serde_json::Value;
     use serde_json::json;
+    use std::collections::HashMap;
 
     fn params(args: Option<HashMap<String, Value>>) -> CallToolRequestParams {
         CallToolRequestParams {
@@ -201,5 +238,112 @@ mod tests {
 
         assert_eq!(token.0, ProgressToken::Number(5));
         assert_eq!(name, "John");
+    }
+
+    /// A `tools/call` request's params as a handler is handed them.
+    fn handed(params: Value) -> crate::app::handler::HandlerParams {
+        let runtime = crate::App::new().build_runtime(crate::transport::TransportProtoSender::None);
+        #[cfg(not(feature = "http-server"))]
+        let context = runtime.context(None);
+        #[cfg(feature = "http-server")]
+        let context = runtime.context(None, Default::default(), None);
+        let req = crate::types::Request::new(
+            Some(crate::types::RequestId::Number(1)),
+            "tools/call",
+            Some(params),
+        );
+        crate::app::handler::HandlerParams::Request(context, std::sync::Arc::new(req))
+    }
+
+    /// The params read both ways: arguments left in the request, as the
+    /// default handler reads them, and copied in, as any other handler does.
+    fn both(params: Value) -> [Result<CallToolRequestParams, crate::error::Error>; 2] {
+        use crate::app::handler::FromHandlerParams;
+        use crate::types::helpers::extract::InPlace;
+
+        let handed = handed(params);
+        [
+            InPlace::<CallToolRequestParams>::from_params(&handed).map(|InPlace(params)| params),
+            CallToolRequestParams::from_params(&handed),
+        ]
+    }
+
+    /// The tool gets the same arguments, the same name, task and `_meta`,
+    /// whichever way its params were read.
+    #[test]
+    fn arguments_left_in_the_request_read_as_copied_ones() {
+        for params in [
+            json!({ "name": "t", "arguments": { "a": 1, "b": { "c": [1, "x"] } } }),
+            json!({ "name": "t", "arguments": { "a": "only" } }),
+            json!({ "name": "t", "arguments": {} }),
+            json!({ "name": "t", "arguments": null }),
+            json!({ "name": "t" }),
+            json!({ "name": "t", "arguments": { "a": 1 }, "_meta": { "progressToken": 3 } }),
+            json!({ "name": "t", "arguments": { "a": 1 }, "task": { "ttl": 60 } }),
+        ] {
+            let [left, copied] = both(params.clone()).map(|read| read.expect("well-formed"));
+            assert_eq!(left.name, copied.name, "{params}");
+            #[cfg(feature = "tasks")]
+            assert_eq!(
+                left.task.as_ref().map(|task| task.ttl),
+                copied.task.as_ref().map(|task| task.ttl),
+                "{params}"
+            );
+
+            assert_eq!(
+                left.meta
+                    .as_ref()
+                    .and_then(|meta| meta.progress_token.clone()),
+                copied
+                    .meta
+                    .as_ref()
+                    .and_then(|meta| meta.progress_token.clone()),
+                "{params}"
+            );
+
+            let names = ArgNames::new(["a", "b", "missing"]);
+            let read =
+                |params| <(Option<Value>, Option<Value>, Option<Value>)>::from_args(params, &names);
+            assert_eq!(
+                read(left).expect("read in place"),
+                read(copied).expect("read from the copy"),
+                "{params}"
+            );
+        }
+    }
+
+    /// What is refused is refused with the same error.
+    #[test]
+    fn malformed_params_fail_as_copied_ones() {
+        for params in [
+            json!({ "name": "t", "arguments": "not a map" }),
+            json!({ "name": "t", "arguments": [1, 2] }),
+            json!({ "name": "t", "arguments": 7 }),
+            json!({ "arguments": { "a": 1 } }),
+            json!({ "name": 42 }),
+            json!([42]),
+            json!(["t", { "a": 1, "b": 2 }]),
+            json!("a string"),
+        ] {
+            let [left, copied] =
+                both(params.clone()).map(|read| read.expect_err("malformed").to_string());
+            assert_eq!(left, copied, "{params}");
+        }
+    }
+
+    /// Params with arguments of their own -- a call made in-process -- are
+    /// read from those, not from a request.
+    #[test]
+    fn the_params_own_arguments_win() {
+        let [left, _] = both(json!({ "name": "t", "arguments": { "a": "request" } }));
+        let mut params = left.expect("well-formed");
+        assert!(matches!(
+            params.clone().into_parts().0,
+            crate::types::helpers::extract::Arguments::InPlace(_)
+        ));
+
+        params.args = Some(HashMap::from([("a".into(), json!("own"))]));
+        let (a,): (String,) = FromHandlerArgs::from_args(params, &ArgNames::new(["a"])).unwrap();
+        assert_eq!(a, "own");
     }
 }

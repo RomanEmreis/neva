@@ -1,14 +1,17 @@
 //! Traits and helpers for type extraction from request arguments
 
 use crate::Context;
+use crate::app::handler::{FromHandlerParams, HandlerParams};
 use crate::error::{Error, ErrorCode};
 use crate::shared::{ArcSlice, ArcStr};
 use crate::types::helpers::TypeCategory;
 use crate::types::request::RequestParamsMeta;
-use crate::types::{Meta, ProgressToken};
-use serde::de::DeserializeOwned;
+use crate::types::{Meta, ProgressToken, Request};
+use serde::Deserialize;
+use serde::de::{DeserializeOwned, Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[cfg(feature = "tasks")]
 use crate::types::RelatedTaskMetadata;
@@ -279,8 +282,130 @@ pub(crate) trait RequestArgument: Sized {
 /// Implemented by `tools/call` and `prompts/get` params so both share one set
 /// of tuple extraction impls.
 pub(crate) trait HandlerArgs {
-    /// Splits the params into its `arguments` map and its `_meta`.
-    fn into_parts(self) -> (Option<HashMap<String, Value>>, Option<RequestParamsMeta>);
+    /// Splits the params into its arguments and its `_meta`.
+    fn into_parts(self) -> (Arguments, Option<RequestParamsMeta>);
+}
+
+/// Where a handler's arguments are read from.
+pub(crate) enum Arguments {
+    /// The params' own `arguments` map: a call made in-process, or params
+    /// built by hand.
+    Owned(Option<HashMap<String, Value>>),
+
+    /// The `arguments` of the request the call arrived in, read in place.
+    InPlace(RequestArguments),
+}
+
+impl Arguments {
+    /// The arguments of params that carry their own map and may carry
+    /// [`RequestArguments`] in their `_meta`; the map wins when there is one.
+    #[inline]
+    pub(crate) fn of(
+        args: Option<HashMap<String, Value>>,
+        meta: &mut Option<RequestParamsMeta>,
+    ) -> Self {
+        match (args, meta.as_mut().and_then(|meta| meta.arguments.take())) {
+            (None, Some(in_place)) => Self::InPlace(in_place),
+            (args, _) => Self::Owned(args),
+        }
+    }
+
+    /// The argument named `name`, if the call has one.
+    #[inline]
+    fn get(&self, name: &str) -> Option<&Value> {
+        match self {
+            Self::Owned(args) => args.as_ref()?.get(name),
+            Self::InPlace(request) => request.get(name),
+        }
+    }
+}
+
+/// The `arguments` of a `tools/call` or `prompts/get`, left in the request
+/// they arrived in.
+///
+/// The dispatcher shares that request with the handler for the round (MRTR
+/// binds the state it mints to the request's params once the handler is done),
+/// so the arguments are read where they are rather than copied into the
+/// params first: for a call of a few kilobytes that copy is a large part of
+/// what the call costs.
+#[derive(Debug, Clone)]
+pub(crate) struct RequestArguments(Arc<Request>);
+
+impl RequestArguments {
+    /// The argument named `name`: a member of the request's `arguments`.
+    #[inline]
+    fn get(&self, name: &str) -> Option<&Value> {
+        self.0.params.as_ref()?.get("arguments")?.get(name)
+    }
+}
+
+/// Params with their `arguments` left in the request: what the default
+/// `tools/call` and `prompts/get` handlers take.
+///
+/// The rest of the params is read as usual. The arguments are checked to be
+/// an object or `null`, as reading them into a map would, without being
+/// copied, and the params carry the request in their `_meta` instead (see
+/// [`RequestArguments`]). Params that are not an object are read whole, as
+/// before.
+pub(crate) struct InPlace<P>(pub(crate) P);
+
+/// Params whose `arguments` can stay in the request: read as a head, every
+/// field but `arguments`, plus the request.
+pub(crate) trait ArgumentsInRequest: DeserializeOwned {
+    /// The params less `arguments`, read as the params read them, with the
+    /// arguments checked by [`ArgumentsShape`].
+    type Head: DeserializeOwned;
+
+    /// The params of `head`, with their arguments in `arguments`.
+    fn from_head(head: Self::Head, arguments: RequestArguments) -> Self;
+}
+
+impl<P: ArgumentsInRequest> FromHandlerParams for InPlace<P> {
+    #[inline]
+    fn from_params(params: &HandlerParams) -> Result<Self, Error> {
+        let HandlerParams::Request(_, req) = params else {
+            return Err(Error::new(
+                ErrorCode::InternalError,
+                "invalid handler parameters",
+            ));
+        };
+        match &req.params {
+            Some(members @ Value::Object(_)) => P::Head::deserialize(members)
+                .map(|head| P::from_head(head, RequestArguments(Arc::clone(req)))),
+            // Params that are not an object have no `arguments` member to
+            // leave in place, and `Deserialize` reads an array by position:
+            // read them as they always were.
+            Some(params) => P::deserialize(params),
+            None => P::deserialize(Value::Object(Default::default())),
+        }
+        .map(Self)
+        .map_err(|err| Error::new(ErrorCode::InvalidParams, err))
+    }
+}
+
+/// An `arguments` member checked to be what the params' map reads, an object,
+/// and not copied: its entries are skipped.
+pub(crate) struct ArgumentsShape;
+
+impl<'de> Deserialize<'de> for ArgumentsShape {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Shape;
+
+        impl<'de> Visitor<'de> for Shape {
+            type Value = ArgumentsShape;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a map")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(ArgumentsShape)
+            }
+        }
+
+        deserializer.deserialize_map(Shape)
+    }
 }
 
 /// Builds a handler's argument tuple from the params of a `tools/call` or
@@ -432,7 +557,7 @@ impl RequestArgument for Context {
 #[inline]
 pub(crate) fn extract_arg<T: RequestArgument<Error = Error> + TypeCategory>(
     meta: &Option<RequestParamsMeta>,
-    args: Option<&HashMap<String, Value>>,
+    args: &Arguments,
     names: &ArgNames,
     slot: &mut usize,
 ) -> Result<T, Error> {
@@ -441,7 +566,7 @@ pub(crate) fn extract_arg<T: RequestArgument<Error = Error> + TypeCategory>(
         Source::Args => {
             let name = names.get(*slot);
             *slot += 1;
-            match args.and_then(|args| args.get(name)) {
+            match args.get(name) {
                 Some(value) => T::extract(Payload::Args(value)).map_err(|err| {
                     Error::new(
                         ErrorCode::InvalidParams,
@@ -471,13 +596,12 @@ macro_rules! impl_from_handler_args {
             #[inline]
             fn from_args(params: P, names: &ArgNames) -> Result<Self, Error> {
                 let (args, meta) = params.into_parts();
-                let args = args.as_ref();
                 // Tuple elements are evaluated left to right, so `slot` walks
                 // the declared names in the handler's own parameter order.
                 let mut slot = 0;
                 let tuple = (
                     $(
-                        extract_arg::<$T>(&meta, args, names, &mut slot)?,
+                        extract_arg::<$T>(&meta, &args, names, &mut slot)?,
                     )+
                 );
                 Ok(tuple)

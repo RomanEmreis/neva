@@ -165,6 +165,14 @@ pub struct RequestParamsMeta {
     #[serde(skip)]
     #[cfg(feature = "server")]
     pub(crate) context: Option<Context>,
+
+    /// The `arguments` of a `tools/call` or `prompts/get` left in the request
+    /// they arrived in, which the call's params then carry instead of a copy
+    /// in their own `arguments` (see
+    /// [`InPlace`](crate::types::helpers::extract::InPlace)).
+    #[serde(skip)]
+    #[cfg(feature = "server")]
+    pub(crate) arguments: Option<crate::types::helpers::extract::RequestArguments>,
 }
 
 impl Debug for RequestParamsMeta {
