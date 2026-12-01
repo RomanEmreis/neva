@@ -36,6 +36,7 @@ impl ArgumentsInRequest for CallToolRequestParams {
     fn from_head(head: CallToolHead, arguments: RequestArguments) -> Self {
         let mut meta = head.meta.unwrap_or_default();
         meta.arguments = Some(arguments);
+
         Self {
             name: head.name,
             args: None,

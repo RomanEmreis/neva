@@ -369,6 +369,7 @@ impl<P: ArgumentsInRequest> FromHandlerParams for InPlace<P> {
                 "invalid handler parameters",
             ));
         };
+
         match &req.params {
             Some(members @ Value::Object(_)) => P::Head::deserialize(members)
                 .map(|head| P::from_head(head, RequestArguments(Arc::clone(req)))),

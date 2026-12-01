@@ -29,6 +29,7 @@ impl ArgumentsInRequest for GetPromptRequestParams {
     fn from_head(head: GetPromptHead, arguments: RequestArguments) -> Self {
         let mut meta = head.meta.unwrap_or_default();
         meta.arguments = Some(arguments);
+
         Self {
             name: head.name,
             args: None,
