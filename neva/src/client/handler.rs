@@ -567,6 +567,9 @@ impl RequestHandler {
                     }
                 }
             }
+            // What was read before the end is handled first: cancelling the
+            // token would drop what is still queued for the handlers.
+            notifications.finish(&token).await;
             // Ended by the transport rather than by its cancellation, the loop
             // cancels it now, as `App::run` does: a request sent after this
             // fails at once instead of waiting out its timeout for an answer
@@ -599,9 +602,12 @@ const NOTIFICATION_QUEUE: usize = 1024;
 /// progress, a log -- so they queue, and the next waits for the one before it.
 /// The answers to calls do not queue behind them, so a call can return before
 /// a handler has run for a notification that arrived ahead of its answer.
-///
-/// Holds the queue in front of the delivery task.
-struct Notifications(tokio::sync::mpsc::Sender<Notification>);
+struct Notifications {
+    /// The queue in front of the delivery task.
+    queue: tokio::sync::mpsc::Sender<Notification>,
+    /// The delivery task.
+    task: tokio::task::JoinHandle<()>,
+}
 
 impl Notifications {
     /// Starts the delivery task.
@@ -615,7 +621,7 @@ impl Notifications {
     /// what is still queued is dropped.
     fn start(handler: Arc<NotificationsHandler>, token: CancellationToken) -> Self {
         let (queue, mut queued) = tokio::sync::mpsc::channel(NOTIFICATION_QUEUE);
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             loop {
                 let notification = tokio::select! {
                     biased;
@@ -629,7 +635,20 @@ impl Notifications {
             }
         });
 
-        Self(queue)
+        Self { queue, task }
+    }
+
+    /// Waits until the handlers have taken what was queued, or until `token`
+    /// is cancelled: the receive loop ends the stream after a peer closed its
+    /// end, and what the peer sent before that is still its to be handled.
+    async fn finish(self, token: &CancellationToken) {
+        let Self { queue, task } = self;
+        drop(queue);
+        tokio::select! {
+            biased;
+            _ = token.cancelled() => {}
+            _ = task => {}
+        }
     }
 
     /// Queues `notification` for its handler.
@@ -643,7 +662,7 @@ impl Notifications {
             // An error is a delivery task that is gone: cancelled, or ended by
             // a handler that panicked. Either way there is no one left to
             // deliver to.
-            _ = self.0.send(notification) => {}
+            _ = self.queue.send(notification) => {}
         }
     }
 }
@@ -1277,6 +1296,42 @@ mod tests {
                 "a request {when} must not fail as a timeout: {err}"
             );
         }
+    }
+
+    /// A notification read before the end of input still reaches its handler:
+    /// the end of the stream cancels the transport, and that must not drop what
+    /// is queued for the handlers (#179).
+    #[tokio::test]
+    async fn a_notification_read_before_the_end_of_input_is_handled() {
+        use tokio::sync::Notify;
+        use tokio::time::{Duration, timeout};
+
+        let handled = Arc::new(Notify::new());
+        let mut options = McpOptions::default();
+        let seen = handled.clone();
+        options
+            .notification_handler
+            .get_or_insert_default()
+            .subscribe("notifications/message", move |_| {
+                let seen = seen.clone();
+                async move { seen.notify_one() }
+            });
+        let wired = Wired::connect(&options);
+        wired
+            .arrive(Notification::new(
+                "notifications/message",
+                Some(serde_json::json!({ "level": "info", "data": "last" })),
+            ))
+            .await;
+        wired
+            .inbound
+            .send(Err(Error::new(ErrorCode::InvalidRequest, "end of stream")))
+            .await
+            .expect("the receive loop is running");
+
+        timeout(Duration::from_secs(2), handled.notified())
+            .await
+            .expect("the notification read before the end of input must reach its handler");
     }
 
     #[tokio::test]
