@@ -9,6 +9,7 @@
 //! `map_handler` replaces any of them under the same method name.
 
 use super::*;
+use crate::types::helpers::extract::InPlace;
 
 impl App {
     /// Connection initialization handler (legacy handshake).
@@ -107,7 +108,7 @@ impl App {
     #[cfg(not(feature = "tasks"))]
     pub(super) async fn tool(
         ctx: Context,
-        params: CallToolRequestParams,
+        InPlace(params): InPlace<CallToolRequestParams>,
     ) -> Result<CallToolResponse, Error> {
         ctx.call_tool(params).await
     }
@@ -116,7 +117,7 @@ impl App {
     #[cfg(feature = "tasks")]
     pub(super) async fn tool(
         ctx: Context,
-        params: CallToolRequestParams,
+        InPlace(params): InPlace<CallToolRequestParams>,
     ) -> Result<ToolOrTaskResponse, Error> {
         ctx.call_tool_with_task(params).await
     }
@@ -132,7 +133,7 @@ impl App {
     /// A get prompt request handler
     pub(super) async fn prompt(
         ctx: Context,
-        params: GetPromptRequestParams,
+        InPlace(params): InPlace<GetPromptRequestParams>,
     ) -> Result<GetPromptResult, Error> {
         ctx.get_prompt(params).await
     }
