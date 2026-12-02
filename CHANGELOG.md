@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 * The default `tools/call` and `prompts/get` handlers read the arguments in
   place instead of copying them into the params (#141). `tools/call` with
   15 KB of arguments: 73% more calls per second over HTTP.
+* The tool, prompt and resource registries are locked with
+  `std::sync::RwLock` instead of tokio's (#141).
 * `next(ctx)` returns a placeholder (the request's id, a `null` result) once
   the request is answered. It is not sent.
 * Under 2026-07-28 the per-`POST` correlation id is a process-unique counter

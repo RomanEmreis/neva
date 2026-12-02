@@ -42,9 +42,7 @@ impl App {
         options: RuntimeMcpOptions,
         params: ListToolsRequestParams,
     ) -> ListToolsResult {
-        let (tools, next_cursor) = options
-            .list_tools_page(params.cursor, DEFAULT_PAGE_SIZE)
-            .await;
+        let (tools, next_cursor) = options.list_tools_page(params.cursor, DEFAULT_PAGE_SIZE);
 
         ListToolsResult {
             tools,
@@ -59,9 +57,8 @@ impl App {
         options: RuntimeMcpOptions,
         params: ListResourcesRequestParams,
     ) -> ListResourcesResult {
-        let (resources, next_cursor) = options
-            .list_resources_page(params.cursor, DEFAULT_PAGE_SIZE)
-            .await;
+        let (resources, next_cursor) =
+            options.list_resources_page(params.cursor, DEFAULT_PAGE_SIZE);
 
         ListResourcesResult {
             resources,
@@ -76,9 +73,8 @@ impl App {
         options: RuntimeMcpOptions,
         params: ListResourceTemplatesRequestParams,
     ) -> ListResourceTemplatesResult {
-        let (resource_templates, next_cursor) = options
-            .list_resource_templates_page(params.cursor, DEFAULT_PAGE_SIZE)
-            .await;
+        let (resource_templates, next_cursor) =
+            options.list_resource_templates_page(params.cursor, DEFAULT_PAGE_SIZE);
 
         ListResourceTemplatesResult {
             templates: resource_templates,
@@ -93,9 +89,7 @@ impl App {
         options: RuntimeMcpOptions,
         params: ListPromptsRequestParams,
     ) -> ListPromptsResult {
-        let (prompts, next_cursor) = options
-            .list_prompts_page(params.cursor, DEFAULT_PAGE_SIZE)
-            .await;
+        let (prompts, next_cursor) = options.list_prompts_page(params.cursor, DEFAULT_PAGE_SIZE);
 
         ListPromptsResult {
             prompts,

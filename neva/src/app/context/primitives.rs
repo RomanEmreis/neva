@@ -150,7 +150,7 @@ impl Context {
                     .await?;
 
                 #[cfg(feature = "apps")]
-                opt.apply_app_defaults(&handler.template, &mut result).await;
+                opt.apply_app_defaults(&handler.template, &mut result);
 
                 Ok(result)
             }
@@ -169,7 +169,7 @@ impl Context {
         self,
         params: GetPromptRequestParams,
     ) -> Result<GetPromptResult, Error> {
-        match self.options.get_prompt(&params.name).await {
+        match self.options.get_prompt(&params.name) {
             None => Err(Error::new(ErrorCode::InvalidParams, "Prompt not found")),
             Some(prompt) => {
                 #[cfg(feature = "http-server")]
@@ -184,7 +184,7 @@ impl Context {
         self,
         params: CallToolRequestParams,
     ) -> Result<CallToolResponse, Error> {
-        match self.options.get_tool(&params.name).await {
+        match self.options.get_tool(&params.name) {
             None => Err(Error::new(ErrorCode::InvalidParams, "Tool not found")),
             Some(tool) => {
                 #[cfg(feature = "http-server")]
@@ -323,7 +323,6 @@ mod runtime_registration_tests {
         let headers = ctx
             .options
             .tool_param_headers("route")
-            .await
             .expect("declares one");
         assert_eq!(headers.len(), 1);
         assert_eq!(headers[0].header, "Region");
@@ -331,12 +330,12 @@ mod runtime_registration_tests {
         let mut options = McpOptions::default();
         options.add_tool(region_tool());
         let options = options.into_runtime();
-        assert!(options.tool_param_headers("route").await.is_some());
+        assert!(options.tool_param_headers("route").is_some());
 
         let plain = Tool::new("plain", |name: String| async move { name });
         ctx.tools().add(plain).await.expect("accepted");
-        assert!(ctx.options.tool_param_headers("plain").await.is_none());
-        assert!(ctx.options.tool_param_headers("missing").await.is_none());
+        assert!(ctx.options.tool_param_headers("plain").is_none());
+        assert!(ctx.options.tool_param_headers("missing").is_none());
     }
 }
 

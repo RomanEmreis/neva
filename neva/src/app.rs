@@ -2184,11 +2184,7 @@ mod tests {
         use crate::app::extension::AppsExtension;
 
         async fn listed_uris(app: App) -> Vec<String> {
-            let (resources, _) = app
-                .options
-                .into_runtime()
-                .list_resources_page(None, 10)
-                .await;
+            let (resources, _) = app.options.into_runtime().list_resources_page(None, 10);
             resources.into_iter().map(|r| r.uri.to_string()).collect()
         }
 
@@ -2336,8 +2332,7 @@ mod tests {
             let (templates, _) = app
                 .options
                 .into_runtime()
-                .list_resource_templates_page(None, 10)
-                .await;
+                .list_resource_templates_page(None, 10);
 
             assert_eq!(templates.len(), 1);
             assert_eq!(

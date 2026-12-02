@@ -625,7 +625,7 @@ async fn prepare_post(req: HttpRequest, ctx: &HttpContext) -> PostPrep {
     // stream by then, and a batch shares one status among all its items.
     // Refused here, nothing has run, so once the client holds the wider token
     // it can send the very same POST again.
-    if let Some(reply) = scope_refusal(&msg, claims.as_deref(), ctx, id).await {
+    if let Some(reply) = scope_refusal(&msg, claims.as_deref(), ctx, id) {
         return PostPrep::Reply(reply);
     }
 
@@ -1119,7 +1119,7 @@ fn restate(err: &Error) -> Error {
 /// wider token. The refused requests are answered with what they lack, the
 /// rest with the fact that they were not processed, and the challenge asks for
 /// every scope the refused ones require.
-async fn scope_refusal(
+fn scope_refusal(
     msg: &Message,
     claims: Option<&dyn Claims>,
     ctx: &HttpContext,
@@ -1128,12 +1128,12 @@ async fn scope_refusal(
     // Every POST passes through here, so nothing is allocated until a request
     // is actually refused.
     let refused = match msg {
-        Message::Request(req) => vec![(req.id(), ctx.scope_gate.refusal(req, claims).await?)],
+        Message::Request(req) => vec![(req.id(), ctx.scope_gate.refusal(req, claims)?)],
         Message::Batch(batch) => {
             let mut refused = Vec::new();
             for env in batch.iter() {
                 if let crate::types::MessageEnvelope::Request(req) = env
-                    && let Some(refusal) = ctx.scope_gate.refusal(req, claims).await
+                    && let Some(refusal) = ctx.scope_gate.refusal(req, claims)
                 {
                     refused.push((req.id(), refusal));
                 }

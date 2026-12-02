@@ -831,11 +831,10 @@ impl McpOptions {
     ///   a handler that returns its own block replaces the template's whole
     ///   rather than being merged into it.
     #[cfg(feature = "apps")]
-    pub(crate) async fn apply_app_defaults(&self, template: &str, result: &mut ReadResourceResult) {
+    pub(crate) fn apply_app_defaults(&self, template: &str, result: &mut ReadResourceResult) {
         let ui = self
             .resources_templates
             .get(template)
-            .await
             .and_then(|template| template.ui());
 
         for contents in result.contents.iter_mut() {
@@ -976,21 +975,20 @@ impl McpOptions {
 
     /// Returns a tool by its name, shared with the registry.
     #[inline]
-    pub(crate) async fn get_tool(&self, name: &str) -> Option<Arc<Tool>> {
-        self.tools.get(name).await
+    pub(crate) fn get_tool(&self, name: &str) -> Option<Arc<Tool>> {
+        self.tools.get(name)
     }
 
     /// The `Mcp-Param-*` headers the tool `name` declares: `None` when there
     /// is no such tool or it declares none.
     #[inline]
     #[cfg(all(feature = "http-server", not(feature = "legacy-spec")))]
-    pub(crate) async fn tool_param_headers(
+    pub(crate) fn tool_param_headers(
         &self,
         name: &str,
     ) -> Option<Arc<[crate::shared::param_headers::ParamHeader]>> {
         self.tools
             .read_with(name, |tool| tool.param_headers.clone())
-            .await
             .flatten()
     }
 
@@ -998,26 +996,24 @@ impl McpOptions {
     /// without copying the tool.
     #[inline]
     #[cfg(feature = "http-server")]
-    pub(crate) async fn with_tool_requirement<R>(
+    pub(crate) fn with_tool_requirement<R>(
         &self,
         name: &str,
         f: impl FnOnce(&crate::transport::http::core::auth::RequiredClaims) -> R,
     ) -> Option<R> {
-        self.tools.read_with(name, |tool| f(&tool.required)).await
+        self.tools.read_with(name, |tool| f(&tool.required))
     }
 
     /// Reads what a caller must hold to get the prompt `name` through `f`,
     /// without copying the prompt.
     #[inline]
     #[cfg(feature = "http-server")]
-    pub(crate) async fn with_prompt_requirement<R>(
+    pub(crate) fn with_prompt_requirement<R>(
         &self,
         name: &str,
         f: impl FnOnce(&crate::transport::http::core::auth::RequiredClaims) -> R,
     ) -> Option<R> {
-        self.prompts
-            .read_with(name, |prompt| f(&prompt.required))
-            .await
+        self.prompts.read_with(name, |prompt| f(&prompt.required))
     }
 
     /// Reads what a caller must hold to read the resource at `uri` through
@@ -1035,18 +1031,18 @@ impl McpOptions {
     /// Returns every tool, in name order.
     #[cfg(feature = "svir")]
     #[inline]
-    pub(crate) async fn all_tools(&self) -> Vec<Tool> {
-        self.tools.values().await
+    pub(crate) fn all_tools(&self) -> Vec<Tool> {
+        self.tools.values()
     }
 
     /// Returns a paginated list of available tools.
     #[inline]
-    pub(crate) async fn list_tools_page(
+    pub(crate) fn list_tools_page(
         &self,
         cursor: Option<Cursor>,
         page_size: usize,
     ) -> (Vec<Tool>, Option<Cursor>) {
-        self.tools.page_values(cursor, page_size).await
+        self.tools.page_values(cursor, page_size)
     }
 
     /// Reads a resource by its URI
@@ -1057,40 +1053,38 @@ impl McpOptions {
 
     /// Returns a paginated list of available resources.
     #[inline]
-    pub(crate) async fn list_resources_page(
+    pub(crate) fn list_resources_page(
         &self,
         cursor: Option<Cursor>,
         page_size: usize,
     ) -> (Vec<Resource>, Option<Cursor>) {
-        self.resources.page_values(cursor, page_size).await
+        self.resources.page_values(cursor, page_size)
     }
 
     /// Returns a paginated list of available resource templates.
     #[inline]
-    pub(crate) async fn list_resource_templates_page(
+    pub(crate) fn list_resource_templates_page(
         &self,
         cursor: Option<Cursor>,
         page_size: usize,
     ) -> (Vec<ResourceTemplate>, Option<Cursor>) {
-        self.resources_templates
-            .page_values(cursor, page_size)
-            .await
+        self.resources_templates.page_values(cursor, page_size)
     }
 
     /// Returns a prompt by its name, shared with the registry.
     #[inline]
-    pub(crate) async fn get_prompt(&self, name: &str) -> Option<Arc<Prompt>> {
-        self.prompts.get(name).await
+    pub(crate) fn get_prompt(&self, name: &str) -> Option<Arc<Prompt>> {
+        self.prompts.get(name)
     }
 
     /// Returns a paginated list of available prompts.
     #[inline]
-    pub(crate) async fn list_prompts_page(
+    pub(crate) fn list_prompts_page(
         &self,
         cursor: Option<Cursor>,
         page_size: usize,
     ) -> (Vec<Prompt>, Option<Cursor>) {
-        self.prompts.page_values(cursor, page_size).await
+        self.prompts.page_values(cursor, page_size)
     }
 
     /// Returns [`ToolsCapability`] if configured.
@@ -1457,7 +1451,7 @@ mod tests {
 
         options.add_tool(Tool::new("tool", || async { "test" }));
 
-        let tool = options.get_tool("tool").await.unwrap();
+        let tool = options.get_tool("tool").unwrap();
         assert_eq!(tool.name, "tool");
     }
 
@@ -1467,7 +1461,7 @@ mod tests {
 
         options.add_tool(Tool::new("tool", || async { "test" }));
 
-        let (tools, next_cursor) = options.list_tools_page(None, 10).await;
+        let (tools, next_cursor) = options.list_tools_page(None, 10);
         assert_eq!(tools.len(), 1);
         assert_eq!(next_cursor, None);
     }
@@ -1478,7 +1472,7 @@ mod tests {
 
         options.add_resource(Resource::new("res://res", "res"));
 
-        let (resources, next_cursor) = options.list_resources_page(None, 10).await;
+        let (resources, next_cursor) = options.list_resources_page(None, 10);
         assert_eq!(resources.len(), 1);
         assert_eq!(next_cursor, None);
     }
@@ -1575,7 +1569,7 @@ mod tests {
             ResourceFunc::new(handler),
         );
 
-        let (resources, next_cursor) = options.list_resource_templates_page(None, 10).await;
+        let (resources, next_cursor) = options.list_resource_templates_page(None, 10);
         assert_eq!(resources.len(), 1);
         assert_eq!(next_cursor, None);
     }
@@ -1586,7 +1580,7 @@ mod tests {
 
         options.add_prompt(Prompt::new("test", || async { [("test", Role::User)] }));
 
-        let prompt = options.get_prompt("test").await.unwrap();
+        let prompt = options.get_prompt("test").unwrap();
         assert_eq!(prompt.name, "test");
 
         let req = GetPromptRequestParams {
@@ -1611,7 +1605,7 @@ mod tests {
             [(format!("Analyze {topic}"), Role::User)]
         }));
 
-        let prompt = options.get_prompt("test").await.unwrap();
+        let prompt = options.get_prompt("test").unwrap();
         let req = GetPromptRequestParams {
             name: "test".into(),
             args: Some(HashMap::from([("arg0".to_owned(), json!("rust"))])),
@@ -1633,7 +1627,7 @@ mod tests {
             Err::<PromptMessage, _>(Error::from(ErrorCode::InternalError))
         }));
 
-        let prompt = options.get_prompt("test").await.unwrap();
+        let prompt = options.get_prompt("test").unwrap();
         assert_eq!(prompt.name, "test");
 
         let req = GetPromptRequestParams {
@@ -1653,7 +1647,7 @@ mod tests {
 
         options.add_prompt(Prompt::new("test", || async { [("test", Role::User)] }));
 
-        let (prompts, next_cursor) = options.list_prompts_page(None, 10).await;
+        let (prompts, next_cursor) = options.list_prompts_page(None, 10);
         assert_eq!(prompts.len(), 1);
         assert_eq!(next_cursor, None);
     }
@@ -1906,13 +1900,13 @@ mod tests {
 
             let options = options.into_runtime();
 
-            let (resources, _) = options.list_resources_page(None, 10).await;
+            let (resources, _) = options.list_resources_page(None, 10);
             assert!(
                 resources.is_empty(),
                 "the spec lets a server omit UI resources, and a template is not \
                  something a user browses"
             );
-            let (templates, _) = options.list_resource_templates_page(None, 10).await;
+            let (templates, _) = options.list_resource_templates_page(None, 10);
             assert!(
                 templates.is_empty(),
                 "a literal ui:// URI is not a template either"
@@ -1932,7 +1926,7 @@ mod tests {
 
             let options = options.into_runtime();
 
-            let (resources, _) = options.list_resources_page(None, 10).await;
+            let (resources, _) = options.list_resources_page(None, 10);
             assert_eq!(resources.len(), 1);
             assert_eq!(resources[0].uri.to_string(), "ui://clock/app.html");
             assert_eq!(resources[0].title.as_deref(), Some("Clock"));
@@ -1950,9 +1944,7 @@ mod tests {
             let params = read_params(uri);
             let (handler, _) = options.read_resource(&params.uri).expect("a route");
             let mut result = handler.call(params.into()).await.expect("a result");
-            options
-                .apply_app_defaults(&handler.template, &mut result)
-                .await;
+            options.apply_app_defaults(&handler.template, &mut result);
             result
         }
 
@@ -2122,11 +2114,7 @@ mod tests {
 
             assert_eq!(handler.template, "ui://clock/app.html");
             assert!(
-                options
-                    .resources_templates
-                    .get(&handler.template)
-                    .await
-                    .is_none(),
+                options.resources_templates.get(&handler.template).is_none(),
                 "no template backs a ui:// route, so no claims are inherited"
             );
             assert!(
