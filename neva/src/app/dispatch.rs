@@ -368,7 +368,7 @@ impl App {
         // does. The resulting `-32020` picks up its mandated `400` from the
         // transport's status mapping on the way out.
         #[cfg(all(feature = "http-server", not(feature = "legacy-spec")))]
-        if let Some(err) = param_header_error(&req, &runtime.options()).await {
+        if let Some(err) = param_header_error(&req, &runtime.options()) {
             let mut resp = Response::error(req_id, err);
             // The transport correlates a reply by `session_id`+`id`; a reply
             // that leaves without one is never matched to the POST waiting for
@@ -885,7 +885,7 @@ impl Drop for RequestSinkGuard {
 /// the malformed tool is the problem, and the client is already required to
 /// drop it rather than call it.
 #[cfg(all(feature = "http-server", not(feature = "legacy-spec")))]
-async fn param_header_error(
+fn param_header_error(
     req: &Request,
     options: &crate::app::options::RuntimeMcpOptions,
 ) -> Option<Error> {
@@ -912,7 +912,7 @@ async fn param_header_error(
     let name = params.get("name")?.as_str()?;
     // Read off the registered tool, not off a copy of it: see
     // `Tool::param_headers`.
-    let declared = options.tool_param_headers(name).await?;
+    let declared = options.tool_param_headers(name)?;
 
     let args = params.get("arguments").unwrap_or(&NO_ARGUMENTS);
     let mirrored = param_headers::extract(&declared, args);

@@ -150,7 +150,7 @@ impl Tools<'_> {
     /// # }
     /// ```
     pub async fn list(&self) -> Vec<Tool> {
-        self.ctx.options.tools.values().await
+        self.ctx.options.tools.values()
     }
 
     /// This server's tools as a [`svir::Toolbox`], for a tool
@@ -203,7 +203,7 @@ impl Tools<'_> {
     /// # }
     /// ```
     pub async fn find(&self, name: &str) -> Option<Tool> {
-        self.ctx.options.tools.get(name).await.as_deref().cloned()
+        self.ctx.options.tools.get(name).as_deref().cloned()
     }
 
     /// The tools named in `names` that this server serves; a name it does not
@@ -224,10 +224,9 @@ impl Tools<'_> {
     /// ```
     pub async fn find_many(&self, names: impl IntoIterator<Item = &str>) -> Vec<Tool> {
         let tools = &self.ctx.options.tools;
-        futures_util::future::join_all(names.into_iter().map(|name| tools.get(name)))
-            .await
+        names
             .into_iter()
-            .flatten()
+            .filter_map(|name| tools.get(name))
             .map(|tool| Tool::clone(&tool))
             .collect()
     }
@@ -317,7 +316,7 @@ impl Tools<'_> {
         };
 
         let options = &self.ctx.options;
-        options.tools.insert(tool.name.clone(), tool).await?;
+        options.tools.insert(tool.name.clone(), tool)?;
 
         if options.is_tools_list_changed_supported() {
             self.ctx
@@ -346,7 +345,7 @@ impl Tools<'_> {
     /// ```
     pub async fn remove(&self, name: impl Into<String>) -> Result<Option<Tool>, Error> {
         let options = &self.ctx.options;
-        let removed = options.tools.remove(&name.into()).await?;
+        let removed = options.tools.remove(&name.into())?;
 
         if removed.is_some() && options.is_tools_list_changed_supported() {
             self.ctx
@@ -428,10 +427,7 @@ impl Resources<'_> {
     pub async fn add(&self, resource: impl Into<Resource>) -> Result<(), Error> {
         let resource: Resource = resource.into();
         let options = &self.ctx.options;
-        options
-            .resources
-            .insert(resource.name.clone(), resource)
-            .await?;
+        options.resources.insert(resource.name.clone(), resource)?;
 
         if options.is_resource_list_changed_supported() {
             self.ctx
@@ -460,7 +456,7 @@ impl Resources<'_> {
     /// ```
     pub async fn remove(&self, uri: impl Into<Uri>) -> Result<Option<Resource>, Error> {
         let options = &self.ctx.options;
-        let removed = options.resources.remove(&uri.into()).await?;
+        let removed = options.resources.remove(&uri.into())?;
 
         if removed.is_some() && options.is_resource_list_changed_supported() {
             self.ctx
@@ -693,7 +689,7 @@ impl Prompts<'_> {
     /// # }
     /// ```
     pub async fn list(&self) -> Vec<Prompt> {
-        self.ctx.options.prompts.values().await
+        self.ctx.options.prompts.values()
     }
 
     /// Renders the prompt `name` with `args`, through the handler that serves
@@ -758,7 +754,7 @@ impl Prompts<'_> {
         }
 
         let options = &self.ctx.options;
-        options.prompts.insert(prompt.name.clone(), prompt).await?;
+        options.prompts.insert(prompt.name.clone(), prompt)?;
 
         if options.is_prompts_list_changed_supported() {
             self.ctx
@@ -787,7 +783,7 @@ impl Prompts<'_> {
     /// ```
     pub async fn remove(&self, name: impl Into<String>) -> Result<Option<Prompt>, Error> {
         let options = &self.ctx.options;
-        let removed = options.prompts.remove(&name.into()).await?;
+        let removed = options.prompts.remove(&name.into())?;
 
         if removed.is_some() && options.is_prompts_list_changed_supported() {
             self.ctx

@@ -86,7 +86,7 @@ impl Context {
         self,
         params: CallToolRequestParams,
     ) -> Result<ToolOrTaskResponse, Error> {
-        match self.options.get_tool(&params.name).await {
+        match self.options.get_tool(&params.name) {
             None => Err(Error::new(ErrorCode::InvalidParams, "Tool not found")),
             Some(tool) => {
                 #[cfg(feature = "http-server")]

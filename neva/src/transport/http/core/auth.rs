@@ -216,7 +216,7 @@ impl ScopeGate {
     /// or no claims at all, is left for the dispatch to refuse as it always
     /// has: none of those is something a new token fixes. So is an item that
     /// does not exist, or a request that names none.
-    pub(crate) async fn refusal(
+    pub(crate) fn refusal(
         &self,
         req: &Request,
         claims: Option<&dyn Claims>,
@@ -233,14 +233,10 @@ impl ScopeGate {
 
         match req.method.as_str() {
             crate::types::tool::commands::CALL => {
-                options
-                    .with_tool_requirement(param("name")?, refusal)
-                    .await?
+                options.with_tool_requirement(param("name")?, refusal)?
             }
             crate::types::prompt::commands::GET => {
-                options
-                    .with_prompt_requirement(param("name")?, refusal)
-                    .await?
+                options.with_prompt_requirement(param("name")?, refusal)?
             }
             crate::types::resource::commands::READ => {
                 options.with_resource_requirement(&Uri::from(param("uri")?), refusal)?

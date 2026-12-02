@@ -367,7 +367,7 @@ impl LocalTools {
     /// # }
     /// ```
     pub async fn refresh(&self) -> Result<(), Error> {
-        let listed = self.bound().await?.options().all_tools().await;
+        let listed = self.bound().await?.options().all_tools();
         self.offer.replace(
             listed
                 .into_iter()
