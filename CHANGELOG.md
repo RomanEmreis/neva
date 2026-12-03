@@ -58,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `server`, `client`, `tasks` or `tracing`, and `http` not for stdio.
   `http-client` no longer depends on `tokio-stream`; `neva_macros` compiles
   `serde_json` only for the server macros.
-* jsonschema 0.63, nix 0.32, tokio 1.54, uuid 1.29.
+* jsonschema 0.63, nix 0.32, sha2 0.11.3, tokio 1.54, uuid 1.29.
 
 ### Changed (breaking)
 * `neva::svir` uses svir 0.2, whose `tls` feature is `tls-ring`.

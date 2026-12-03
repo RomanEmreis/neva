@@ -19,7 +19,7 @@ workspace = true
 [dependencies]
 base64 = "0.23.1"
 bytes = "1.12.2"
-sha2 = { version = "0.11.2", optional = true }
+sha2 = { version = "0.11.3", optional = true }
 chrono = { version = "0.4.45", features = ["serde"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 http-body-util = { version = "0.1.5", optional = true }
