@@ -475,7 +475,7 @@ impl RequestHandler {
             peer_mode: self.peer_mode.clone(),
             token: token.clone(),
         });
-        let notifications = Notifications::start(self.notification_handler.clone(), token.clone());
+        let notifications = Notifications::start(self.notification_handler.clone());
 
         #[cfg(not(feature = "legacy-spec"))]
         let peer_mode = self.peer_mode.clone();
@@ -567,9 +567,10 @@ impl RequestHandler {
                     }
                 }
             }
-            // What was read before the end is handled first: cancelling the
-            // token would drop what is still queued for the handlers.
-            notifications.finish(&token).await;
+            // What was read before the end is still handled, but not waited
+            // for: an answer to a call is that call's, and a slow handler must
+            // not hold up the failing of the calls to a server that is gone.
+            notifications.close(&token);
             // Ended by the transport rather than by its cancellation, the loop
             // cancels it now, as `App::run` does: a request sent after this
             // fails at once instead of waiting out its timeout for an answer
@@ -605,8 +606,10 @@ const NOTIFICATION_QUEUE: usize = 1024;
 struct Notifications {
     /// The queue in front of the delivery task.
     queue: tokio::sync::mpsc::Sender<Notification>,
-    /// The delivery task.
-    task: tokio::task::JoinHandle<()>,
+    /// The delivery task's own stop, apart from the transport's token: the
+    /// receive loop cancels that one at the end of the stream, and what was
+    /// read before the end must still be handled.
+    stop: CancellationToken,
 }
 
 impl Notifications {
@@ -616,16 +619,18 @@ impl Notifications {
     /// subscribed after `connect` goes into the same map and has to see what
     /// arrives from then on (#180).
     ///
-    /// The task stops on `token` between two notifications, as the receive
-    /// loop does between two messages: the handler running then finishes, and
-    /// what is still queued is dropped.
-    fn start(handler: Arc<NotificationsHandler>, token: CancellationToken) -> Self {
+    /// The task ends when its queue is closed and drained, or on `stop`
+    /// between two notifications: the handler running then finishes, and what
+    /// is still queued is dropped.
+    fn start(handler: Arc<NotificationsHandler>) -> Self {
         let (queue, mut queued) = tokio::sync::mpsc::channel(NOTIFICATION_QUEUE);
-        let task = tokio::spawn(async move {
+        let stop = CancellationToken::new();
+        let stopped = stop.clone();
+        tokio::spawn(async move {
             loop {
                 let notification = tokio::select! {
                     biased;
-                    _ = token.cancelled() => break,
+                    _ = stopped.cancelled() => break,
                     notification = queued.recv() => match notification {
                         Some(notification) => notification,
                         None => break,
@@ -635,19 +640,17 @@ impl Notifications {
             }
         });
 
-        Self { queue, task }
+        Self { queue, stop }
     }
 
-    /// Waits until the handlers have taken what was queued, or until `token`
-    /// is cancelled: the receive loop ends the stream after a peer closed its
-    /// end, and what the peer sent before that is still its to be handled.
-    async fn finish(self, token: &CancellationToken) {
-        let Self { queue, task } = self;
-        drop(queue);
-        tokio::select! {
-            biased;
-            _ = token.cancelled() => {}
-            _ = task => {}
+    /// Ends the queue without waiting for the handlers.
+    ///
+    /// Ended by cancellation, the stream drops what is queued, as a
+    /// disconnect does. Ended by the peer, the delivery task handles what was
+    /// queued and then ends, on its own time.
+    fn close(self, token: &CancellationToken) {
+        if token.is_cancelled() {
+            self.stop.cancel();
         }
     }
 
@@ -1375,6 +1378,60 @@ mod tests {
             timeout(Duration::from_millis(100), rx2).await.is_ok(),
             "rx2 should have received its response"
         );
+    }
+
+    /// The end of the stream does not wait for a notification handler that has
+    /// not returned: the calls to a server that is gone fail at once (#179).
+    #[tokio::test]
+    async fn a_slow_handler_does_not_hold_up_the_end_of_the_stream() {
+        use tokio::sync::Notify;
+        use tokio::time::{Duration, timeout};
+
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let mut options = McpOptions::default().with_timeout(Duration::from_secs(60));
+        let (handler_entered, handler_release) = (entered.clone(), release.clone());
+        options
+            .notification_handler
+            .get_or_insert_default()
+            .subscribe("notifications/message", move |_| {
+                let (entered, release) = (handler_entered.clone(), handler_release.clone());
+                async move {
+                    entered.notify_one();
+                    release.notified().await;
+                }
+            });
+        let mut wired = Wired::connect(&options);
+        let Wired {
+            handler,
+            inbound,
+            outbound,
+            ..
+        } = &mut wired;
+
+        let call = handler.send_request(ping(1));
+        let server = async {
+            outbound.recv().await.expect("the request goes out");
+            arrive(
+                inbound,
+                Notification::new(
+                    "notifications/message",
+                    Some(serde_json::json!({ "level": "info", "data": "slow" })),
+                ),
+            )
+            .await;
+            entered.notified().await;
+            inbound
+                .send(Err(Error::new(ErrorCode::InvalidRequest, "end of stream")))
+                .await
+                .expect("the receive loop is running");
+        };
+
+        let (answer, ()) = timeout(Duration::from_secs(2), async { tokio::join!(call, server) })
+            .await
+            .expect("the end of the stream must not wait for the notification handler");
+        assert!(answer.is_err(), "{answer:?}");
+        release.notify_one();
     }
 
     /// A running client on the far end of a [`StdIoClient::wired`] transport:

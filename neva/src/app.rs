@@ -339,8 +339,8 @@ answered, bounded by [`with_shutdown_drain`](Self::with_shutdown_drain)."
     /// restores an abrupt close.
     ///
     /// The same budget bounds a stdio server whose client closes its stdin: it
-    /// starts then, and covers the wait for the requests already read to be
-    /// answered, and then for the writers.
+    /// starts running then and covers the wait for the requests already read,
+    /// then the writers.
     ///
     /// Default: 2 seconds.
     ///
@@ -386,8 +386,8 @@ answered, bounded by [`with_shutdown_drain`](Self::with_shutdown_drain)."
     #[cfg_attr(
         not(feature = "legacy-spec"),
         doc = "
-That wait, and the one for live `subscriptions/listen` streams or for the
-requests read before stdin closed to answer, are bounded by
+That wait, and the waits for live `subscriptions/listen` streams and for the
+requests read before stdin closed to be answered, are bounded by
 [`with_shutdown_drain`](Self::with_shutdown_drain)."
     )]
     ///
@@ -503,7 +503,7 @@ requests read before stdin closed to answer, are bounded by
         // rather than being the transport's own token. What happens in between
         // is the drain, below.
         let shutdown = self.shutdown.token();
-        self.wait_for_shutdown_signal(shutdown.clone());
+        self.wait_for_shutdown_signal(shutdown.clone(), cancellation_token.clone());
 
         // Long-lived requests (`subscriptions/listen`) end one phase ahead of
         // the transport: they watch a token of their own, so their

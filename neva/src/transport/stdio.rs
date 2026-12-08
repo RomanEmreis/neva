@@ -661,9 +661,8 @@ impl StdIoReceiver {
     /// takes it as its client's request to stop, answers the requests it had
     /// already read, within the shutdown drain budget, and then returns.
     ///
-    /// What is still missing from an stdio transport that can be *shut down*
-    /// rather than merely abandoned is the parked read above: handing stdin
-    /// back. It is not introduced here, and not conflated with the Ctrl+C fix.
+    /// What an stdio transport that can be *shut down* rather than merely
+    /// abandoned still lacks is the parked read above: handing stdin back.
     #[cfg(feature = "server")]
     pub(crate) fn start_blocking<T: std::io::BufRead + Send + 'static>(
         &self,

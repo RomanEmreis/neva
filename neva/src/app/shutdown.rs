@@ -289,8 +289,12 @@ impl App {
     }
 
     #[inline]
-    pub(super) fn wait_for_shutdown_signal(&mut self, token: CancellationToken) {
-        shared::wait_for_shutdown_signal(token);
+    pub(super) fn wait_for_shutdown_signal(
+        &mut self,
+        token: CancellationToken,
+        stop: CancellationToken,
+    ) {
+        shared::wait_for_shutdown_signal(token, stop);
     }
 }
 

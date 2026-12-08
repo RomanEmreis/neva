@@ -305,8 +305,7 @@ impl TestClient {
     /// closes, so a call in flight when the server stops, or made after,
     /// fails at once with an `InternalError` instead of waiting out the
     /// client's
-    /// [`with_timeout`](crate::client::options::McpOptions::with_timeout)
-    /// (<https://github.com/RomanEmreis/neva/issues/179>).
+    /// [`with_timeout`](crate::client::options::McpOptions::with_timeout).
     ///
     /// # Examples
     /// ```
@@ -384,5 +383,46 @@ impl std::ops::DerefMut for TestClient {
     #[inline]
     fn deref_mut(&mut self) -> &mut Client {
         &mut self.client
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    async fn alive_after_teardown(baseline: usize) -> usize {
+        let metrics = tokio::runtime::Handle::current().metrics();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let alive = metrics.num_alive_tasks();
+            if alive <= baseline || tokio::time::Instant::now() >= deadline {
+                return alive;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    fn baseline() -> usize {
+        tokio::runtime::Handle::current()
+            .metrics()
+            .num_alive_tasks()
+    }
+
+    #[tokio::test]
+    async fn a_server_whose_transport_failed_leaves_no_task_behind() {
+        let baseline = baseline();
+
+        for _ in 0..3 {
+            let (server_end, client_end) = duplex(PIPE_CAPACITY);
+            let app = App::new()
+                .without_greeting()
+                .with_options(|opt| opt.with_in_memory(server_end));
+            let mut client_end = client_end;
+            client_end.write_all(b"\xff\n").await.expect("write");
+            app.run().await;
+        }
+
+        assert_eq!(alive_after_teardown(baseline).await, baseline);
     }
 }

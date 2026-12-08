@@ -140,13 +140,14 @@ pub use futures_util::Stream;
 
 #[inline]
 #[cfg(any(feature = "server", feature = "client"))]
-pub(crate) fn wait_for_shutdown_signal(token: CancellationToken) {
+pub(crate) fn wait_for_shutdown_signal(token: CancellationToken, stop: CancellationToken) {
     tokio::spawn(async move {
         let signal = tokio::select! {
-            // Stopped another way -- a `ShutdownHandle`, a disconnect -- so
-            // there is nothing left for a signal to stop, and a watcher kept
-            // waiting would outlive what it watched (#178).
-            _ = token.cancelled() => return,
+            // Stopped another way -- a `ShutdownHandle`, a disconnect, a
+            // transport that failed -- so there is nothing left for a signal
+            // to stop, and a watcher kept waiting would outlive what it
+            // watched (#178).
+            _ = stop.cancelled() => return,
             signal = wait_for_shutdown_signal_impl() => signal,
         };
         match signal {
