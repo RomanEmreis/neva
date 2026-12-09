@@ -541,10 +541,8 @@ fn next_step(read: std::io::Result<usize>, line: &str) -> Step {
     }
 }
 
-/// The end of a peer's input, as opposed to a read that failed.
-///
-/// A type of its own rather than only a message, so the dispatch loop can tell
-/// the two apart: see [`is_end_of_stream`].
+/// The end of a peer's input, told apart from a read that failed by
+/// [`is_end_of_stream`].
 #[derive(Debug)]
 struct EndOfStream;
 
@@ -556,21 +554,16 @@ impl std::fmt::Display for EndOfStream {
 
 impl std::error::Error for EndOfStream {}
 
-/// What the dispatch layer is told once input has ended: the error `recv`
-/// gives for a closed channel.
-///
-/// The receiver holds a sender of its own, so the channel stays open after a
-/// reader stops, and an end nobody reports leaves the dispatch loop waiting on
-/// input that can no longer come (#179).
+/// What the readers send once input has ended, and `recv` gives for a closed
+/// channel. Sent, not left implied: the receiver holds a sender of its own, so
+/// its channel never closes by itself (#179).
 #[inline]
 fn end_of_stream() -> Error {
     Error::new(ErrorCode::InvalidRequest, EndOfStream)
 }
 
-/// Whether `err` is the end of the peer's input rather than a failure.
-///
-/// For a server they are different things: a client that closes the server's
-/// stdin is asking it to stop, and is still reading its stdout.
+/// Whether `err` is the end of the peer's input rather than a failure: for a
+/// server, its client asking it to stop.
 #[cfg(feature = "server")]
 pub(crate) fn is_end_of_stream(err: &Error) -> bool {
     std::error::Error::source(err).is_some_and(|inner| inner.is::<EndOfStream>())

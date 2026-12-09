@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 * `App::run` over stdio did not return when stdin closed. It now returns once
   the requests it had read are answered, within the shutdown drain budget (#179).
 * The signal watcher of an `App::run` whose transport failed kept running; it
-  now stops with the transport (#178).
+  now stops when `run` returns (#178).
 
 ### Security
 * Resolved RUSTSEC-2026-0650 (a stack overflow parsing `serde_json::Value`

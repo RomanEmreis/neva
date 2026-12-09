@@ -44,8 +44,6 @@ use tokio_util::sync::CancellationToken;
 const ABORT_GRACE: Duration = Duration::from_millis(100);
 
 /// Held by a transport writer for as long as it may still write.
-/// [`App::run`](crate::App::run) also hands one to each handler it
-/// dispatches, for as long as it may still answer.
 ///
 /// Cloneable, so a transport with several writers hands one to each: the
 /// signal is raised when the last of them is dropped, not the first.
@@ -156,17 +154,6 @@ impl DrainSignal {
         drained
     }
 
-    /// Waits until every [`DrainGuard`] has been dropped, or `budget` elapses,
-    /// and returns whether they were dropped in time. Stops nothing: this is
-    /// how `App::run` waits for the handlers it dispatched, which are not this
-    /// signal's to end.
-    #[cfg_attr(not(feature = "server"), allow(dead_code))]
-    pub(crate) async fn wait(&mut self, budget: Duration) -> bool {
-        // Nothing is ever sent on this channel, so the only way `recv`
-        // resolves is the last guard dropping and closing it.
-        tokio::time::timeout(budget, self.rx.recv()).await.is_ok()
-    }
-
     /// Waits until every [`DrainGuard`] has been dropped, or `budget` elapses
     /// -- in which case the registered writers are stopped.
     ///
@@ -179,7 +166,9 @@ impl DrainSignal {
     /// message the writer was midway through.
     #[cfg_attr(not(feature = "server"), allow(dead_code))]
     pub(crate) async fn wait_or_abort(mut self, budget: Duration) -> bool {
-        if self.wait(budget).await {
+        // Nothing is ever sent on this channel, so the only way `recv`
+        // resolves is the last guard dropping and closing it.
+        if tokio::time::timeout(budget, self.rx.recv()).await.is_ok() {
             return true;
         }
 

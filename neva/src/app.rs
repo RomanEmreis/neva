@@ -10,9 +10,7 @@ use crate::app::handler::{
 };
 use crate::error::{Error, ErrorCode};
 use crate::middleware::{MwContext, Next, make_fn::make_mw};
-use crate::transport::{
-    DrainSignal, Receiver, Sender, Transport, TransportHandle, TransportProtoSender, stdio,
-};
+use crate::transport::{Receiver, Sender, Transport, TransportHandle, TransportProtoSender, stdio};
 use crate::types::{
     CallToolRequestParams, CallToolResponse, CompleteResult, FromHandlerArgs,
     GetPromptRequestParams, GetPromptResult, IntoResponse, ListPromptsRequestParams,
@@ -503,7 +501,7 @@ requests read before stdin closed to be answered, are bounded by
         // rather than being the transport's own token. What happens in between
         // is the drain, below.
         let shutdown = self.shutdown.token();
-        self.wait_for_shutdown_signal(shutdown.clone(), cancellation_token.clone());
+        let signals = self.wait_for_shutdown_signal(shutdown.clone());
 
         // Long-lived requests (`subscriptions/listen`) end one phase ahead of
         // the transport: they watch a token of their own, so their
@@ -586,9 +584,8 @@ requests read before stdin closed to be answered, are bounded by
         if let Some(toolbox) = toolbox {
             toolbox.send_replace(Some(runtime.clone()));
         }
-        // Every handler dispatched below holds a clone until it is done, so a
-        // client that closes our input can be answered before we stop.
-        let (dispatched, mut answered) = DrainSignal::new();
+        // The handlers dispatched below, for the wait once our input closes.
+        let handlers = tokio_util::task::TaskTracker::new();
         let input_closed = loop {
             tokio::select! {
                 biased;
@@ -597,8 +594,8 @@ requests read before stdin closed to be answered, are bounded by
                     match msg {
                         Ok(msg) => {
                             // Taken here, on the accepting task, and not inside
-                            // the spawned future: `tokio::spawn` only queues
-                            // that future, so a guard created in it does not
+                            // the spawned future: spawning only queues that
+                            // future, so a guard created in it does not
                             // exist until the runtime first polls it. Shutdown
                             // landing in between would see no listen owed and
                             // skip the drain for one it had already accepted.
@@ -608,23 +605,20 @@ requests read before stdin closed to be answered, are bounded by
 
                             let runtime = runtime.clone();
                             let read = dispatch::ReadRequest::register(&msg, runtime.options());
-                            let dispatched = dispatched.clone();
                             match msg {
                                 Message::Batch(batch) => {
-                                    tokio::spawn(async move {
+                                    handlers.spawn(async move {
                                         #[cfg(not(feature = "legacy-spec"))]
                                         let _arriving = arriving;
                                         let _read = read;
-                                        let _dispatched = dispatched;
                                         Self::execute_batch(batch, runtime).await;
                                     });
                                 },
                                 msg => {
-                                    tokio::spawn(async move {
+                                    handlers.spawn(async move {
                                         #[cfg(not(feature = "legacy-spec"))]
                                         let _arriving = arriving;
                                         let _read = read;
-                                        let _dispatched = dispatched;
                                         Self::execute(msg, runtime).await;
                                     });
                                 }
@@ -643,23 +637,21 @@ requests read before stdin closed to be answered, are bounded by
             }
         };
 
-        // The client that closed our input is still reading our output, so
-        // what it sent before that is answered first: the handlers already
-        // dispatched, within the budget a shutdown request gets, stamped here
-        // as the relay stamps it for one. A shutdown that arrives meanwhile
-        // ends the wait as it would have ended the loop.
+        // A client that closed our input still reads our output, so what it
+        // sent first is answered, within the shutdown budget, stamped here as
+        // the relay stamps it for a shutdown request. A shutdown arriving
+        // meanwhile ends the wait.
         if input_closed {
             let _ = drain_deadline.set(std::time::Instant::now() + drain_budget);
-            // Live subscriptions end as they do on shutdown, so that they
-            // answer too rather than hold the wait to the end of the budget.
+            // Live subscriptions end as on shutdown, so they answer too.
             #[cfg(not(feature = "legacy-spec"))]
             subscriptions_token.cancel();
-            drop(dispatched);
+            handlers.close();
             let remaining = shutdown::remaining_drain(&drain_deadline, drain_budget);
             tokio::select! {
-                _answered_in_time = answered.wait(remaining) => {
+                _answered = tokio::time::timeout(remaining, handlers.wait()) => {
                     #[cfg(feature = "tracing")]
-                    if !_answered_in_time {
+                    if _answered.is_err() {
                         tracing::warn!(
                             logger = "neva",
                             "the requests read before stdin closed were not all \
@@ -674,10 +666,11 @@ requests read before stdin closed to be answered, are bounded by
 
         // Breaking out of the loop ends this server either way: a shutdown
         // that reached its last phase already cancelled this, and a transport
-        // that failed under us, or whose client closed our input and has had
-        // its answers, needs it cancelled now so its writers stop rather than
-        // linger on a server that is gone.
+        // that ended under us -- failed, or its input closed -- needs it
+        // cancelled now so its writers stop rather than linger on a server
+        // that is gone. Nor does the signal watcher outlive it (#178).
         cancellation_token.cancel();
+        signals.abort();
 
         // The writers observe that same token and drain what is already queued
         // before they exit -- the graceful-close result of a
@@ -1594,6 +1587,44 @@ mod tests {
             .await
             .expect("`run` must return once its input closed")
             .expect("the server task panicked");
+    }
+
+    /// <https://github.com/RomanEmreis/neva/issues/178>: a server its
+    /// transport stopped, not a signal or a `ShutdownHandle`, leaves no task
+    /// behind, its signal watcher included -- whether its input closed or a
+    /// read failed.
+    #[cfg(feature = "testing")]
+    #[tokio::test]
+    async fn a_server_its_transport_stopped_leaves_no_task_behind() {
+        use tokio::io::AsyncWriteExt;
+        use tokio::time::{Duration, Instant, sleep, timeout};
+
+        let metrics = tokio::runtime::Handle::current().metrics();
+        let before = metrics.num_alive_tasks();
+
+        // Nothing, then the input closes; a line that is not UTF-8, so the
+        // read fails.
+        for input in [&b""[..], b"\xff\n"] {
+            let (server_end, mut client_end) = tokio::io::duplex(64 * 1024);
+            client_end.write_all(input).await.expect("write");
+            drop(client_end);
+            let app = App::new()
+                .without_greeting()
+                .with_options(|opt| opt.with_in_memory(server_end));
+            timeout(Duration::from_secs(5), app.run())
+                .await
+                .expect("`run` must return once its transport ended");
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while metrics.num_alive_tasks() > before && Instant::now() < deadline {
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            metrics.num_alive_tasks(),
+            before,
+            "a task outlived its server"
+        );
     }
 
     /// The property names of a registered tool's `inputSchema`, sorted.

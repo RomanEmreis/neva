@@ -359,7 +359,7 @@ impl Client {
     #[inline]
     fn wait_for_shutdown_signal(&mut self) {
         if let Some(token) = self.cancellation_token.clone() {
-            shared::wait_for_shutdown_signal(token.clone(), token);
+            shared::wait_for_shutdown_signal(token);
         };
     }
 

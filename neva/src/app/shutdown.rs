@@ -292,9 +292,8 @@ impl App {
     pub(super) fn wait_for_shutdown_signal(
         &mut self,
         token: CancellationToken,
-        stop: CancellationToken,
-    ) {
-        shared::wait_for_shutdown_signal(token, stop);
+    ) -> tokio::task::AbortHandle {
+        shared::wait_for_shutdown_signal(token)
     }
 }
 

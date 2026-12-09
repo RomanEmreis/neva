@@ -491,7 +491,7 @@ impl RequestHandler {
         // enough, until those calls timed out with their answers already
         // there (#139).
         tokio::task::spawn(async move {
-            loop {
+            let ended_by_peer = loop {
                 // Cancellation is a first-class exit here, not just an EOF the
                 // receiver happens to report: over HTTP the receiver holds a
                 // sender clone of its own channel, so `recv` never ends by
@@ -499,10 +499,10 @@ impl RequestHandler {
                 // running against a transport that is already gone.
                 let msg = tokio::select! {
                     biased;
-                    _ = token.cancelled() => break,
+                    _ = token.cancelled() => break false,
                     msg = rx.recv() => match msg {
                         Ok(msg) => msg,
-                        Err(_) => break,
+                        Err(_) => break true,
                     },
                 };
 
@@ -566,16 +566,19 @@ impl RequestHandler {
                         }
                     }
                 }
+            };
+            if ended_by_peer {
+                // What the peer sent before it went is still handled, but not
+                // waited for: failing the calls to a server that is gone does
+                // not wait on a slow handler, as no answer does (#139).
+                notifications.finish();
+                // A call made from now on fails at once instead of waiting out
+                // its timeout for an answer nothing is left to read (#179).
+                token.cancel();
+            } else {
+                // A disconnect drops what is still queued.
+                notifications.abort();
             }
-            // What was read before the end is still handled, but not waited
-            // for: an answer to a call is that call's, and a slow handler must
-            // not hold up the failing of the calls to a server that is gone.
-            notifications.close(&token);
-            // Ended by the transport rather than by its cancellation, the loop
-            // cancels it now, as `App::run` does: a request sent after this
-            // fails at once instead of waiting out its timeout for an answer
-            // nothing is left to read (#179).
-            token.cancel();
             // The transport is gone -- a stdio peer exited, or the connection
             // was cancelled -- so nothing can complete these any more. Left
             // alone, a `subscriptions/listen` slot would hold its holder
@@ -606,9 +609,7 @@ const NOTIFICATION_QUEUE: usize = 1024;
 struct Notifications {
     /// The queue in front of the delivery task.
     queue: tokio::sync::mpsc::Sender<Notification>,
-    /// The delivery task's own stop, apart from the transport's token: the
-    /// receive loop cancels that one at the end of the stream, and what was
-    /// read before the end must still be handled.
+    /// Stops the delivery task between two notifications, for `abort`.
     stop: CancellationToken,
 }
 
@@ -619,9 +620,9 @@ impl Notifications {
     /// subscribed after `connect` goes into the same map and has to see what
     /// arrives from then on (#180).
     ///
-    /// The task ends when its queue is closed and drained, or on `stop`
-    /// between two notifications: the handler running then finishes, and what
-    /// is still queued is dropped.
+    /// The task ends once its queue is closed and empty, see `finish`, or on
+    /// `abort`, between two notifications: the handler running then finishes,
+    /// and what is still queued is dropped.
     fn start(handler: Arc<NotificationsHandler>) -> Self {
         let (queue, mut queued) = tokio::sync::mpsc::channel(NOTIFICATION_QUEUE);
         let stop = CancellationToken::new();
@@ -643,15 +644,16 @@ impl Notifications {
         Self { queue, stop }
     }
 
-    /// Ends the queue without waiting for the handlers.
-    ///
-    /// Ended by cancellation, the stream drops what is queued, as a
-    /// disconnect does. Ended by the peer, the delivery task handles what was
-    /// queued and then ends, on its own time.
-    fn close(self, token: &CancellationToken) {
-        if token.is_cancelled() {
-            self.stop.cancel();
-        }
+    /// Closes the queue: the delivery task handles what is in it, then ends.
+    /// Nothing waits for that.
+    fn finish(self) {
+        drop(self.queue);
+    }
+
+    /// Stops the delivery task before the next notification, dropping what is
+    /// still queued.
+    fn abort(self) {
+        self.stop.cancel();
     }
 
     /// Queues `notification` for its handler.
@@ -1432,6 +1434,59 @@ mod tests {
             .expect("the end of the stream must not wait for the notification handler");
         assert!(answer.is_err(), "{answer:?}");
         release.notify_one();
+    }
+
+    /// A disconnect drops the notifications still queued, as #189 decided:
+    /// the handler already running finishes, the next one never starts.
+    #[tokio::test]
+    async fn a_disconnect_drops_the_queued_notifications() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::sync::Notify;
+        use tokio::time::{Duration, sleep};
+
+        let started = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let mut options = McpOptions::default();
+        let (handler_started, handler_entered, handler_release) =
+            (started.clone(), entered.clone(), release.clone());
+        options
+            .notification_handler
+            .get_or_insert_default()
+            .subscribe("notifications/message", move |_| {
+                let (started, entered, release) = (
+                    handler_started.clone(),
+                    handler_entered.clone(),
+                    handler_release.clone(),
+                );
+                async move {
+                    started.fetch_add(1, Ordering::SeqCst);
+                    entered.notify_one();
+                    release.notified().await;
+                }
+            });
+        let wired = Wired::connect(&options);
+        let message = || {
+            Notification::new(
+                "notifications/message",
+                Some(serde_json::json!({ "level": "info", "data": "queued" })),
+            )
+        };
+
+        wired.arrive(message()).await;
+        wired.arrive(message()).await;
+        // The first is being handled; the second waits in the queue.
+        entered.notified().await;
+        wired.token.cancel();
+        sleep(Duration::from_millis(50)).await;
+        release.notify_one();
+        sleep(Duration::from_millis(100)).await;
+
+        assert_eq!(
+            started.load(Ordering::SeqCst),
+            1,
+            "a notification queued at the disconnect must not reach its handler"
+        );
     }
 
     /// A running client on the far end of a [`StdIoClient::wired`] transport:
