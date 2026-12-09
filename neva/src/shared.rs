@@ -138,9 +138,14 @@ pub(crate) type BoxStream<'a, T> =
 /// ```
 pub use futures_util::Stream;
 
+/// Cancels `token` on Ctrl+C or SIGTERM, from a task of its own.
+///
+/// The task ends when `token` is cancelled another way, or when the returned
+/// handle aborts it: `App::run` does when it returns, so the watcher does not
+/// outlive a server its transport ended (#178).
 #[inline]
 #[cfg(any(feature = "server", feature = "client"))]
-pub(crate) fn wait_for_shutdown_signal(token: CancellationToken) {
+pub(crate) fn wait_for_shutdown_signal(token: CancellationToken) -> tokio::task::AbortHandle {
     tokio::spawn(async move {
         let signal = tokio::select! {
             // Stopped another way -- a `ShutdownHandle`, a disconnect -- so
@@ -165,7 +170,8 @@ pub(crate) fn wait_for_shutdown_signal(token: CancellationToken) {
             #[cfg(not(feature = "tracing"))]
             Err(_) => (),
         }
-    });
+    })
+    .abort_handle()
 }
 
 #[inline]

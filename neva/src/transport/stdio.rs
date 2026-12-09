@@ -523,7 +523,7 @@ enum Step {
     Answer(Message),
     /// Report the read failure, then stop.
     Fail(Error),
-    /// Input is finished.
+    /// Input is finished: report the end of the stream, then stop.
     Stop,
 }
 
@@ -539,6 +539,34 @@ fn next_step(read: std::io::Result<usize>, line: &str) -> Step {
         },
         Err(err) => Step::Fail(err.into()),
     }
+}
+
+/// The end of a peer's input, told apart from a read that failed by
+/// [`is_end_of_stream`].
+#[derive(Debug)]
+struct EndOfStream;
+
+impl std::fmt::Display for EndOfStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Unexpected end of stream")
+    }
+}
+
+impl std::error::Error for EndOfStream {}
+
+/// What the readers send once input has ended, and `recv` gives for a closed
+/// channel. Sent, not left implied: the receiver holds a sender of its own, so
+/// its channel never closes by itself (#179).
+#[inline]
+fn end_of_stream() -> Error {
+    Error::new(ErrorCode::InvalidRequest, EndOfStream)
+}
+
+/// Whether `err` is the end of the peer's input rather than a failure: for a
+/// server, its client asking it to stop.
+#[cfg(feature = "server")]
+pub(crate) fn is_end_of_stream(err: &Error) -> bool {
+    std::error::Error::source(err).is_some_and(|inner| inner.is::<EndOfStream>())
 }
 
 impl StdIoReceiver {
@@ -577,7 +605,10 @@ impl StdIoReceiver {
                 };
                 let sent = match next_step(read, &line) {
                     Step::Skip => continue,
-                    Step::Stop => break,
+                    Step::Stop => {
+                        let _ = tx.send(Err(end_of_stream())).await;
+                        break;
+                    }
                     Step::Forward(msg) => tx.send(Ok(msg)).await.is_ok(),
                     Step::Answer(resp) => replies.send(resp).await.is_ok(),
                     Step::Fail(err) => {
@@ -619,15 +650,12 @@ impl StdIoReceiver {
     /// it, so a restarted server, or the host reading stdin itself, loses that
     /// line.
     ///
-    /// End of input has the mirror problem: the receiver still holds a sender
-    /// of its own, so the channel never closes and the dispatch loop waits on
-    /// input that can no longer come.
+    /// End of input is reported, and not as a read failure (#179): `App::run`
+    /// takes it as its client's request to stop, answers the requests it had
+    /// already read, within the shutdown drain budget, and then returns.
     ///
-    /// Both belong to the same missing piece -- an stdio transport that can be
-    /// *shut down* rather than merely abandoned: drain the handlers still in
-    /// flight so their answers are not thrown away, close the stream, and hand
-    /// stdin back. Neither is introduced here, and neither is conflated with
-    /// the Ctrl+C fix.
+    /// What an stdio transport that can be *shut down* rather than merely
+    /// abandoned still lacks is the parked read above: handing stdin back.
     #[cfg(feature = "server")]
     pub(crate) fn start_blocking<T: std::io::BufRead + Send + 'static>(
         &self,
@@ -647,7 +675,10 @@ impl StdIoReceiver {
                 let read = reader.read_line(&mut line);
                 let sent = match next_step(read, &line) {
                     Step::Skip => continue,
-                    Step::Stop => break,
+                    Step::Stop => {
+                        let _ = tx.blocking_send(Err(end_of_stream()));
+                        break;
+                    }
                     Step::Forward(msg) => tx.blocking_send(Ok(msg)).is_ok(),
                     Step::Answer(resp) => replies.blocking_send(resp).is_ok(),
                     Step::Fail(err) => {
@@ -824,12 +855,7 @@ impl TransportSender for StdIoSender {
 
 impl TransportReceiver for StdIoReceiver {
     async fn recv(&mut self) -> Result<Message, Error> {
-        self.rx.recv().await.unwrap_or_else(|| {
-            Err(Error::new(
-                ErrorCode::InvalidRequest,
-                "Unexpected end of stream",
-            ))
-        })
+        self.rx.recv().await.unwrap_or_else(|| Err(end_of_stream()))
     }
 }
 
@@ -1029,6 +1055,28 @@ mod parse_line_tests {
             matches!(receiver.recv().await, Ok(Message::Notification(_))),
             "a malformed request must not be routed into pending handling"
         );
+    }
+
+    /// <https://github.com/RomanEmreis/neva/issues/179>: a peer that closes its
+    /// end, a server process that exited, ends the stream rather than leaving
+    /// the receive loop waiting on it.
+    #[cfg(feature = "client")]
+    #[tokio::test]
+    async fn the_end_of_input_ends_the_stream() {
+        const INPUT: &[u8] = concat!(r#"{"jsonrpc":"2.0","method":"ping"}"#, "\n").as_bytes();
+
+        let (replies, _replies_rx) = mpsc::channel(8);
+        let mut receiver = StdIoReceiver::new();
+        receiver.start(BufReader::new(INPUT), replies, CancellationToken::new());
+
+        assert!(matches!(
+            receiver.recv().await,
+            Ok(Message::Notification(_))
+        ));
+        let end = tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv())
+            .await
+            .expect("the end of input must end the stream");
+        assert!(end.is_err(), "the end of input is reported as an error");
     }
 
     /// JSON-RPC 2.0 section 5.1: invalid JSON is answered with a parse error
@@ -2002,5 +2050,30 @@ mod blocking_reader_tests {
         // Nothing is forwarded: the loop checks the token before its first read.
         let got = tokio::time::timeout(Duration::from_millis(300), receiver.recv()).await;
         assert!(got.is_err(), "a cancelled reader must forward nothing");
+    }
+
+    /// <https://github.com/RomanEmreis/neva/issues/179>: a client that closes
+    /// the server's stdin ends the stream, so `App::run` stops waiting on input
+    /// that can no longer come.
+    #[tokio::test]
+    async fn it_reports_the_end_of_input() {
+        let mut receiver = StdIoReceiver::new();
+        let (replies, _replies_rx) = mpsc::channel(8);
+        let input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n".to_vec();
+
+        receiver.start_blocking(
+            std::io::BufReader::new(std::io::Cursor::new(input)),
+            replies,
+            CancellationToken::new(),
+        );
+
+        assert!(matches!(receiver.recv().await, Ok(Message::Request(_))));
+        let end = tokio::time::timeout(Duration::from_secs(5), receiver.recv())
+            .await
+            .expect("the end of input must end the stream");
+        assert!(
+            end.is_err_and(|err| is_end_of_stream(&err)),
+            "the end of input is reported as such, not as a read failure"
+        );
     }
 }

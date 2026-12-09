@@ -18,18 +18,19 @@ use tokio_util::sync::CancellationToken;
 
 /// Where the shutdown budget starts running out.
 ///
-/// Stamped by the relay the moment a shutdown request arrives and read by
-/// [`App::run`] when it comes to wait for the transport writers, so the two
-/// halves of the teardown share one deadline instead of each taking the budget
-/// afresh. Unset means no request ever reached the relay -- the transport went
-/// down on its own -- and the writers are given the whole budget.
+/// Stamped by the relay the moment a shutdown request arrives, or by
+/// [`App::run`] when a stdio client closes its input, and read by `run` when
+/// it comes to wait for the transport writers, so the two halves of the
+/// teardown share one deadline instead of each taking the budget afresh.
+/// Unset means neither happened -- the transport went down on its own -- and
+/// the writers are given the whole budget.
 pub(super) type DrainDeadline = Arc<OnceLock<Instant>>;
 
 /// What is left of the shutdown budget for the transport writers.
 ///
-/// An unstamped deadline means no shutdown request reached the relay -- the
-/// transport went down on its own -- so nothing has been spent and the writers
-/// get the whole budget. A deadline already past yields
+/// An unstamped deadline means no shutdown request reached the relay and no
+/// input closed -- the transport went down on its own -- so nothing has been
+/// spent and the writers get the whole budget. A deadline already past yields
 /// [`Duration::ZERO`](std::time::Duration::ZERO), which is one poll and no
 /// waiting, the same thing opting out of the drain asks for.
 #[inline]
@@ -54,8 +55,11 @@ pub(super) fn remaining_drain(
 /// during its own graceful shutdown, so the response body a subscription is
 /// written onto is still open when the result arrives.
 ///
-/// Under the legacy profile there are no subscriptions to answer, so only the
-/// writer half is ever paid.
+/// Under the legacy profile there are no subscriptions to answer, so a
+/// shutdown request pays only the writer half.
+///
+/// A stdio client that closes the server's input spends it the same way: on
+/// the requests the server had already read, and then on the writers.
 pub(super) const DEFAULT_SHUTDOWN_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How often the drain re-checks whether the subscriptions have finished.
@@ -285,8 +289,11 @@ impl App {
     }
 
     #[inline]
-    pub(super) fn wait_for_shutdown_signal(&mut self, token: CancellationToken) {
-        shared::wait_for_shutdown_signal(token);
+    pub(super) fn wait_for_shutdown_signal(
+        &mut self,
+        token: CancellationToken,
+    ) -> tokio::task::AbortHandle {
+        shared::wait_for_shutdown_signal(token)
     }
 }
 

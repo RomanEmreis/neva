@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Fixed
+* A client's requests to a stdio server that had exited waited out the request
+  timeout; they now fail at once (#179).
+* `App::run` over stdio did not return when stdin closed. It now returns once
+  the requests it had read are answered, within the shutdown drain budget (#179).
+* The signal watcher of an `App::run` whose transport failed kept running; it
+  now stops when `run` returns (#178).
+
 ### Security
 * Resolved RUSTSEC-2026-0650 (a stack overflow parsing `serde_json::Value`
   from untrusted input) by requiring `serde_json` 1.0.157. Only builds where
