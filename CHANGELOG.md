@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Security
+* Resolved RUSTSEC-2026-0650 (a stack overflow parsing `serde_json::Value`
+  from untrusted input) by requiring `serde_json` 1.0.157. Only builds where
+  another dependency turns on `serde_json`'s `raw_value` feature were exposed.
+
 ## 0.10.0
 
 ### Added
