@@ -249,11 +249,17 @@ pub struct HttpClient {
     receiver: HttpReceiver,
 }
 
+/// Where an MCP endpoint is served, kept as the one string a request, a label
+/// or a manifest uses: `proto://addr` followed by the endpoint.
 #[derive(Debug, Clone)]
 pub(crate) struct ServiceUrl {
+    url: String,
     proto: HttpProto,
-    addr: String,
-    endpoint: String,
+    /// Where the address sits in `url`; the endpoint is the rest.
+    addr: std::ops::Range<usize>,
+    /// The address is a listener's: the server is reached there, so
+    /// [`set_addr`](Self::set_addr) leaves it alone.
+    addr_pinned: bool,
 }
 
 #[cfg(feature = "http-client")]
@@ -356,16 +362,75 @@ impl std::fmt::Debug for HttpClient {
     }
 }
 
-#[cfg(feature = "http-client")]
 impl ServiceUrl {
-    /// Builds the full request URL (`proto://addr/endpoint`).
-    ///
-    /// Note: this **allocates** a fresh `String` -- it is not a cheap borrow
-    /// despite reading stored fields. Assemble it once and cache the result
-    /// (as `McpSession` does) rather than calling it per request.
+    /// Assembles `proto://addr` followed by `endpoint`.
+    pub(crate) fn new(proto: HttpProto, addr: &str, endpoint: &str) -> Self {
+        let url = format!("{proto}://{addr}{endpoint}");
+        let start = url.len() - addr.len() - endpoint.len();
+        Self {
+            url,
+            proto,
+            addr: start..start + addr.len(),
+            addr_pinned: false,
+        }
+    }
+
+    /// The whole URL.
     #[inline]
-    pub(crate) fn to_url(&self) -> String {
-        format!("{}://{}{}", self.proto, self.addr, self.endpoint)
+    pub(crate) fn as_str(&self) -> &str {
+        &self.url
+    }
+
+    /// The address: host and port.
+    #[inline]
+    pub(crate) fn addr(&self) -> &str {
+        &self.url[self.addr.clone()]
+    }
+
+    /// The endpoint path.
+    #[inline]
+    pub(crate) fn endpoint(&self) -> &str {
+        &self.url[self.addr.end..]
+    }
+
+    /// Replaces the address, unless a listener's address is pinned.
+    pub(crate) fn set_addr(&mut self, addr: &str) {
+        if !self.addr_pinned {
+            *self = Self::new(self.proto, addr, self.endpoint());
+        }
+    }
+
+    /// Replaces the endpoint.
+    pub(crate) fn set_endpoint(&mut self, endpoint: &str) {
+        *self = Self {
+            addr_pinned: self.addr_pinned,
+            ..Self::new(self.proto, self.addr(), endpoint)
+        };
+    }
+
+    /// Switches the scheme to `https`.
+    #[cfg(any(feature = "server-tls", feature = "client-tls"))]
+    pub(crate) fn set_https(&mut self) {
+        *self = Self {
+            addr_pinned: self.addr_pinned,
+            ..Self::new(HttpProto::Https, self.addr(), self.endpoint())
+        };
+    }
+
+    /// Sets the address of a listener the server was handed, which no later
+    /// [`set_addr`](Self::set_addr) replaces.
+    #[cfg(feature = "http-server-volga")]
+    pub(crate) fn pin_addr(&mut self, addr: &str) {
+        *self = Self {
+            addr_pinned: true,
+            ..Self::new(self.proto, addr, self.endpoint())
+        };
+    }
+
+    /// Lets [`set_addr`](Self::set_addr) replace the address again.
+    #[cfg(feature = "http-server")]
+    pub(crate) fn unpin_addr(&mut self) {
+        self.addr_pinned = false;
     }
 }
 
@@ -383,18 +448,14 @@ impl Display for HttpProto {
 impl Default for ServiceUrl {
     #[inline]
     fn default() -> Self {
-        Self {
-            proto: HttpProto::Http,
-            addr: DEFAULT_ADDR.to_string(),
-            endpoint: DEFAULT_MCP_ENDPOINT.to_string(),
-        }
+        Self::new(HttpProto::Http, DEFAULT_ADDR, DEFAULT_MCP_ENDPOINT)
     }
 }
 
 impl Display for ServiceUrl {
     #[inline]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}://{}{}", self.proto, self.addr, self.endpoint)
+        f.write_str(&self.url)
     }
 }
 
@@ -402,11 +463,9 @@ impl From<&str> for ServiceUrl {
     #[inline]
     fn from(url: &str) -> Self {
         let mut parts = MemChr::split(url, b'/');
-        Self {
-            proto: HttpProto::Http,
-            addr: parts.nth(0).unwrap_or(DEFAULT_ADDR).to_string(),
-            endpoint: parts.nth(1).unwrap_or(DEFAULT_MCP_ENDPOINT).to_string(),
-        }
+        let addr = parts.nth(0).unwrap_or(DEFAULT_ADDR);
+        let endpoint = parts.nth(1).unwrap_or(DEFAULT_MCP_ENDPOINT);
+        Self::new(HttpProto::Http, addr, endpoint)
     }
 }
 
@@ -454,10 +513,7 @@ where
     /// let server = HttpServer::from_engine("127.0.0.1:3000", MyAxumEngine::new());
     /// ```
     pub fn from_engine(addr: impl AsRef<str>, engine: E) -> Self {
-        let url = ServiceUrl {
-            addr: addr.as_ref().to_owned(),
-            ..ServiceUrl::default()
-        };
+        let url = ServiceUrl::new(HttpProto::Http, addr.as_ref(), DEFAULT_MCP_ENDPOINT);
         Self {
             url,
             engine: Some(engine),
@@ -505,7 +561,7 @@ where
     ///     .with_options(|opt| opt.with_http(|http| http.bind("[::1]:3000")));
     /// ```
     pub fn bind(mut self, addr: impl AsRef<str>) -> Self {
-        self.url.addr = addr.as_ref().to_owned();
+        self.url.set_addr(addr.as_ref());
         self
     }
 
@@ -513,7 +569,7 @@ where
     ///
     /// Default: `/mcp`
     pub fn with_endpoint(mut self, prefix: impl AsRef<str>) -> Self {
-        self.url.endpoint = prefix.as_ref().to_owned();
+        self.url.set_endpoint(prefix.as_ref());
         self
     }
 
@@ -602,8 +658,12 @@ where
     where
         E2: HttpEngine,
     {
+        // A listener stays with the engine it was handed to; the new engine
+        // binds its address, and `bind` may change it again.
+        let mut url = self.url;
+        url.unpin_addr();
         HttpServer {
-            url: self.url,
+            url,
             engine: Some(engine),
             sse_buffer_capacity: self.sse_buffer_capacity,
             sse_live_queue_capacity: self.sse_live_queue_capacity,
@@ -752,7 +812,7 @@ where
         let oauth = self
             .oauth
             .clone()
-            .map(|o| o.resolve(&self.url.to_string()))
+            .map(|o| o.resolve(self.url.as_str()))
             .transpose()?;
         let Some(sender_rx) = self.sender.rx.take() else {
             return Err(Error::new(
@@ -765,8 +825,8 @@ where
             self.sse_buffer_capacity,
         ));
         let ctx = HttpContext {
-            addr: self.url.addr.as_str().into(),
-            endpoint: self.url.endpoint.as_str().into(),
+            addr: self.url.addr().into(),
+            endpoint: self.url.endpoint().into(),
             pending,
             sse_registry,
             inbound_tx: self.receiver.tx.clone(),
@@ -775,7 +835,7 @@ where
             origin_policy: self
                 .origin_policy
                 .clone()
-                .unwrap_or_else(|| core::origin::OriginPolicy::for_addr(&self.url.addr)),
+                .unwrap_or_else(|| core::origin::OriginPolicy::for_addr(self.url.addr())),
             scope_gate: self.scope_gate.clone(),
             #[cfg(feature = "server-oauth")]
             oauth,
@@ -796,10 +856,7 @@ impl HttpServer<server::DefaultClaims, VolgaEngine> {
     /// let _ = HttpServer::new("127.0.0.1:3000");
     /// ```
     pub fn new(addr: impl AsRef<str>) -> Self {
-        let url = ServiceUrl {
-            addr: addr.as_ref().to_owned(),
-            ..ServiceUrl::default()
-        };
+        let url = ServiceUrl::new(HttpProto::Http, addr.as_ref(), DEFAULT_MCP_ENDPOINT);
         Self {
             url,
             engine: Some(VolgaEngine::default()),
@@ -856,7 +913,7 @@ impl HttpServer<server::DefaultClaims, VolgaEngine> {
             .as_mut()
             .expect("HttpServer::with_tls called after start()");
         engine.tls = Some(config(Default::default()));
-        self.url.proto = HttpProto::Https;
+        self.url.set_https();
         self
     }
 
@@ -867,12 +924,13 @@ impl HttpServer<server::DefaultClaims, VolgaEngine> {
     /// which one before it starts, or takes a socket bound before dropping
     /// privileges or inherited from systemd socket activation.
     ///
-    /// The listener's address becomes the server's address, as if passed to
-    /// `bind`: the URL in the startup banner and in the manifest, the OAuth
-    /// resource it defaults to, and whether `Origin` / `Host` checking is on
-    /// by default all follow it. Like [`with_auth`](Self::with_auth), the
+    /// The listener's address is the server's address, whether `bind` is
+    /// called before or after: the URL in the startup banner and in the
+    /// manifest, the OAuth resource it defaults to, and whether `Origin` /
+    /// `Host` checking is on by default all follow it. Like
+    /// [`with_auth`](Self::with_auth), the
     /// listener is the engine's: [`with_engine`](Self::with_engine) does not
-    /// carry it over.
+    /// carry it over, and `bind` can set the address again after it.
     ///
     /// # Example
     /// ```no_run
@@ -891,9 +949,9 @@ impl HttpServer<server::DefaultClaims, VolgaEngine> {
     /// ```
     pub fn with_listener(mut self, listener: std::net::TcpListener) -> Self {
         // Fails only for a descriptor that is not a bound socket; the bind
-        // address is then left as it was.
+        // address then stands.
         if let Ok(addr) = listener.local_addr() {
-            self.url.addr = addr.to_string();
+            self.url.pin_addr(&addr.to_string());
         }
         // The engine is there until `start` takes it, and nothing configures
         // a server after that.
@@ -920,7 +978,7 @@ impl HttpClient {
     ///     .with_options(|opt| opt.with_http(|http| http.bind("127.0.0.1:3000")));
     /// ```
     pub fn bind(mut self, addr: impl AsRef<str>) -> Self {
-        self.url.addr = addr.as_ref().to_owned();
+        self.url.set_addr(addr.as_ref());
         self
     }
 
@@ -928,7 +986,7 @@ impl HttpClient {
     ///
     /// Default: `/mcp`
     pub fn with_endpoint(mut self, prefix: impl AsRef<str>) -> Self {
-        self.url.endpoint = prefix.as_ref().to_owned();
+        self.url.set_endpoint(prefix.as_ref());
         self
     }
 
@@ -939,7 +997,7 @@ impl HttpClient {
         F: FnOnce(McpClientTlsConfig) -> McpClientTlsConfig,
     {
         self.tls_config = Some(config(Default::default()));
-        self.url.proto = HttpProto::Https;
+        self.url.set_https();
         self
     }
 
@@ -1021,7 +1079,7 @@ impl HttpClient {
         let resource = self
             .oauth
             .as_ref()
-            .map(|config| client::oauth::OAuthSession::check(config, &self.url.to_url()))
+            .map(|config| client::oauth::OAuthSession::check(config, self.url.as_str()))
             .transpose()?;
 
         #[cfg(feature = "client-tls")]
@@ -1193,7 +1251,7 @@ where
     }
 
     fn url_label(&self) -> String {
-        self.url.to_string()
+        self.url.as_str().to_owned()
     }
 
     fn scope_gate(&self) -> core::auth::ScopeGate {
@@ -1696,21 +1754,58 @@ mod engine_smoke_tests {
     #[cfg(feature = "http-server-volga")]
     #[test]
     fn a_handed_listener_is_the_address() {
+        type Configure =
+            fn(std::net::TcpListener) -> HttpServer<server::DefaultClaims, VolgaEngine>;
+        let orders: [(&str, Configure); 2] = [
+            ("bind first", |listener| {
+                HttpServer::default()
+                    .bind("0.0.0.0:3000")
+                    .with_listener(listener)
+            }),
+            // A wildcard bound after a loopback listener would otherwise turn
+            // the `Origin` / `Host` check off for a server on loopback.
+            ("bind last", |listener| {
+                HttpServer::default()
+                    .with_listener(listener)
+                    .bind("0.0.0.0:3000")
+            }),
+        ];
+
+        for (order, configure) in orders {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let mut server = configure(listener);
+
+            assert_eq!(
+                core::engine::HttpTransport::url_label(&server),
+                format!("http://{addr}/mcp"),
+                "{order}"
+            );
+
+            let (ctx, _rx) = server.build_context_and_engine().unwrap();
+            assert_eq!(ctx.addr(), addr, "{order}");
+            assert!(
+                matches!(ctx.origin_policy, core::origin::OriginPolicy::Loopback),
+                "{order}"
+            );
+        }
+    }
+
+    /// The listener stays with the engine it was handed to: past a swap,
+    /// `bind` sets the address again.
+    #[cfg(feature = "http-server-volga")]
+    #[test]
+    fn a_swapped_engine_drops_the_listener() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
-        let mut server = HttpServer::new("0.0.0.0:3000").with_listener(listener);
+        let server = HttpServer::new("0.0.0.0:3000")
+            .with_listener(listener)
+            .with_engine(MockEngine::default())
+            .bind("0.0.0.0:3001");
 
         assert_eq!(
             core::engine::HttpTransport::url_label(&server),
-            format!("http://{addr}/mcp")
+            "http://0.0.0.0:3001/mcp"
         );
-
-        let (ctx, _rx) = server.build_context_and_engine().unwrap();
-        assert_eq!(ctx.addr(), addr);
-        assert!(matches!(
-            ctx.origin_policy,
-            core::origin::OriginPolicy::Loopback
-        ));
     }
 
     /// The Volga engine serves on the listener it is handed, not on the bind
@@ -1723,9 +1818,6 @@ mod engine_smoke_tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let mut server = HttpServer::new("256.0.0.1:1").with_listener(listener);
-        // `with_listener` set the address too; put back one that cannot be
-        // bound, so only the listener can be what answers.
-        server.url.addr = "256.0.0.1:1".into();
         bind_gate(&server);
         let handle = <HttpServer<_, _> as Transport>::start(&mut server).unwrap();
 
