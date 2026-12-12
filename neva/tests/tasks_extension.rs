@@ -22,10 +22,9 @@ static TASK_COMMITS: AtomicUsize = AtomicUsize::new(0);
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tasks_capability_is_advertised_as_extension() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tasks()
     });
     app.map_tool("ping", || async move { "pong".to_string() });
@@ -108,10 +107,9 @@ async fn task_augmented_tool_elicits_via_suspend_resume() {
     // re-run); the counter below proves the resumed body ran to completion.
     TASK_COMMITS.store(0, Ordering::SeqCst);
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tasks()
     });
     app.map_tool("greet_task", |ctx: Context| async move {
@@ -263,10 +261,9 @@ async fn task_augmented_tool_elicits_via_suspend_resume() {
 async fn mrtr_elicit_inside_a_task_is_rejected_with_guidance() {
     // The MRTR `ctx.elicit` is not valid on the task substrate -- it must guide
     // the author to `ctx.task().elicit(...)` rather than silently misbehave.
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tasks()
     });
     app.map_tool("bad_elicit", |ctx: Context| async move {
@@ -353,10 +350,9 @@ async fn mrtr_elicit_inside_a_task_is_rejected_with_guidance() {
 async fn mrtr_once_in_a_required_task_is_rejected() {
     // `once` is an MRTR helper; in a required-task tool (which never re-runs) it
     // must error rather than silently masquerade as a dedup.
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tasks()
     });
     app.map_tool("bad_once", |ctx: Context| async move {
@@ -445,10 +441,9 @@ async fn mrtr_once_in_a_required_task_is_rejected() {
 async fn a_refused_task_update_or_cancel_is_an_error() {
     use neva::{client::Client, types::mrtr::InputResponses};
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tasks()
     });
     app.map_tool("ping", || async move { "pong".to_string() });

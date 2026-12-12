@@ -34,7 +34,7 @@ pub enum InputFormat {
 /// whether it has to be given at all.
 ///
 /// Carried by [`KeyValueInput`] (environment variables and headers),
-/// [`Argument`] (command line) and a remote transport's `variables`.
+/// [`PackageArgument`] (command line) and a remote transport's `variables`.
 ///
 /// # Examples
 /// ```rust
@@ -244,15 +244,15 @@ impl KeyValueInput {
 ///
 /// # Examples
 /// ```rust
-/// use neva::registry::Argument;
+/// use neva::registry::PackageArgument;
 ///
-/// let port = Argument::named("--port").with_default("3000");
-/// let config = Argument::positional("config_path")
+/// let port = PackageArgument::named("--port").with_default("3000");
+/// let config = PackageArgument::positional("config_path")
 ///     .with_description("path to the server's configuration file");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
-pub enum Argument {
+pub enum PackageArgument {
     /// A value inserted into the command line as it stands.
     #[serde(rename_all = "camelCase")]
     Positional {
@@ -286,15 +286,15 @@ pub enum Argument {
     },
 }
 
-impl Argument {
+impl PackageArgument {
     /// A value inserted into the command line as it stands, under a hint that
     /// names the slot for clients and for URL interpolation.
     ///
     /// # Examples
     /// ```rust
-    /// use neva::registry::Argument;
+    /// use neva::registry::PackageArgument;
     ///
-    /// let arg = Argument::positional("config_path").required();
+    /// let arg = PackageArgument::positional("config_path").required();
     /// ```
     pub fn positional(value_hint: impl Into<String>) -> Self {
         Self::Positional {
@@ -308,9 +308,9 @@ impl Argument {
     ///
     /// # Examples
     /// ```rust
-    /// use neva::registry::Argument;
+    /// use neva::registry::PackageArgument;
     ///
-    /// let arg = Argument::named("--port").with_default("3000");
+    /// let arg = PackageArgument::named("--port").with_default("3000");
     /// ```
     pub fn named(name: impl Into<String>) -> Self {
         Self::Named {
@@ -324,9 +324,9 @@ impl Argument {
     ///
     /// # Examples
     /// ```rust
-    /// use neva::registry::Argument;
+    /// use neva::registry::PackageArgument;
     ///
-    /// let arg = Argument::named("--include").repeated();
+    /// let arg = PackageArgument::named("--include").repeated();
     /// ```
     pub fn repeated(mut self) -> Self {
         match &mut self {
@@ -358,7 +358,7 @@ impl Argument {
 input_setters! {
     Input => input_mut,
     KeyValueInput => input_mut,
-    Argument => input_mut,
+    PackageArgument => input_mut,
 }
 
 #[cfg(test)]
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn arguments_are_tagged_by_kind() {
         let positional = serde_json::to_value(
-            Argument::positional("config_path").with_description("the config file"),
+            PackageArgument::positional("config_path").with_description("the config file"),
         )
         .expect("a positional argument serializes");
         assert_eq!(
@@ -418,8 +418,12 @@ mod tests {
             })
         );
 
-        let named = serde_json::to_value(Argument::named("--port").repeated().with_default("3000"))
-            .expect("a named argument serializes");
+        let named = serde_json::to_value(
+            PackageArgument::named("--port")
+                .repeated()
+                .with_default("3000"),
+        )
+        .expect("a named argument serializes");
         assert_eq!(
             named,
             serde_json::json!({
@@ -430,8 +434,10 @@ mod tests {
             })
         );
         assert_eq!(
-            serde_json::from_value::<Argument>(named).expect("and reads back"),
-            Argument::named("--port").repeated().with_default("3000")
+            serde_json::from_value::<PackageArgument>(named).expect("and reads back"),
+            PackageArgument::named("--port")
+                .repeated()
+                .with_default("3000")
         );
     }
 

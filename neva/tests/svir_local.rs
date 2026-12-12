@@ -395,9 +395,9 @@ async fn a_refresh_sees_tools_added_at_runtime() {
 /// when the server runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_served_server_is_a_toolbox_too() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, _) = common::listener();
     let (app, tools) = app()
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")))
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")))
         .with_toolbox();
     let server = tokio::spawn(app.run());
 

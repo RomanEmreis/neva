@@ -47,15 +47,20 @@ yGroiVumfxaYlIcC7QPDvA0rvenVT8J4an+3wKeI1WYbp6hR6fZFW+C0
 -----END PRIVATE KEY-----
 ";
 
-/// A server at `addr` validating bearer tokens as `auth` configures it,
+/// A server on `listener` validating bearer tokens as `auth` configures it,
 /// with one tool that answers who is calling.
 async fn serve(
-    addr: &str,
+    listener: std::net::TcpListener,
     auth: impl FnOnce(AuthConfig) -> AuthConfig,
 ) -> tokio::task::JoinHandle<()> {
-    let mut app = App::new()
-        .without_greeting()
-        .with_options(|o| o.with_http(|h| h.bind(addr).with_endpoint("/mcp").with_auth(auth)));
+    let addr = listener.local_addr().expect("a bound listener").to_string();
+    let mut app = App::new().without_greeting().with_options(|o| {
+        o.with_http(|h| {
+            h.with_listener(listener)
+                .with_endpoint("/mcp")
+                .with_auth(auth)
+        })
+    });
 
     app.map_tool("whoami", |ctx: Context| async move {
         ctx.claims()
@@ -65,7 +70,7 @@ async fn serve(
     });
 
     let server = tokio::spawn(async move { app.run().await });
-    common::serving(addr, &server).await;
+    common::serving(&addr, &server).await;
     server
 }
 
@@ -127,9 +132,9 @@ async fn status(addr: &str, token: &str) -> u16 {
 /// A server holding `key` takes the issuer's tokens, and refuses the ones
 /// another key signed and the ones that name no issuer.
 async fn validates_with(key: DecodingKey) {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let resource = format!("http://{addr}/mcp");
-    let server = serve(&addr, |auth| {
+    let server = serve(listener, |auth| {
         auth.with_decoding_key(key)
             .with_alg(Algorithm::ES256)
             .with_iss([ISSUER])
@@ -197,10 +202,10 @@ async fn jwks_server() -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn keys_come_from_an_explicit_jwks_uri() {
     let jwks = jwks_server().await;
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     // the audience OAuth issuer mode binds tokens to by default
     let resource = format!("http://{addr}/mcp");
-    let server = serve(&addr, |auth| {
+    let server = serve(listener, |auth| {
         auth.with_oauth(|oauth| {
             oauth
                 .with_issuer(ISSUER)

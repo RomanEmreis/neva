@@ -39,24 +39,22 @@
 //!
 //! # Imports
 //!
-//! [`neva::prelude`](crate::prelude) brings in the completion request's
-//! `Argument` too, so with both globs in scope `Argument` is ambiguous
-//! (E0659). Import this module's by name, which shadows the globs:
+//! Nothing here shares a name with [`neva::prelude`](crate::prelude), so both
+//! globs can be in scope at once:
 //!
 //! ```rust
 //! use neva::prelude::*;
 //! use neva::registry::*;
-//! use neva::registry::Argument;
 //!
 //! let package = Package::cargo("weather-mcp", "0.3.0")
-//!     .with_package_argument(Argument::named("--port"));
+//!     .with_package_argument(PackageArgument::named("--port"));
 //! ```
 
 use crate::error::{Error, ErrorCode};
 use crate::types::Icon;
 use serde::{Deserialize, Serialize};
 
-pub use input::{Argument, Input, InputFormat, KeyValueInput};
+pub use input::{Input, InputFormat, KeyValueInput, PackageArgument};
 pub use package::{Package, RegistryType, Remote, Transport};
 
 mod input;
@@ -878,7 +876,7 @@ impl Package {
                     self.runtime_arguments
                         .iter()
                         .chain(self.package_arguments.iter())
-                        .filter_map(Argument::template_name),
+                        .filter_map(PackageArgument::template_name),
                 );
             declared_templates(url, declared, "package")?;
         }
@@ -2151,14 +2149,14 @@ mod tests {
         assert!(
             package(
                 with_url("http://localhost:{--port}/mcp")
-                    .with_package_argument(Argument::named("--port"))
+                    .with_package_argument(PackageArgument::named("--port"))
             )
             .is_ok()
         );
         assert!(
             package(
                 with_url("http://localhost:{port}/mcp")
-                    .with_package_argument(Argument::positional("port"))
+                    .with_package_argument(PackageArgument::positional("port"))
             )
             .is_ok()
         );

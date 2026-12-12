@@ -1448,9 +1448,9 @@ dependencies = [
 
 [[package]]
 name = "hyper"
-version = "1.12.0"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c3e324da4c95177d6291d4c8730197c0d1822f8a9766814a4a44fa5ab797c9c"
+checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -2438,8 +2438,8 @@ version = "0.14.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8"
 dependencies = [
+ "aws-lc-rs",
  "pem 4.0.0",
- "ring",
  "rustls-pki-types",
  "time",
  "x509-parser",
@@ -3527,9 +3527,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "volga"
-version = "0.15.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "acfef574b907d4bf2be8ac714a0ca0c369f503590be40ce3656a5eefbf5837a2"
+checksum = "a212b856f882ef07b4a43ccbc88ab5f8d5f0b171e78a5320606bcad479c3f7b6"
 dependencies = [
  "async-stream",
  "bytes",
@@ -3561,27 +3561,27 @@ dependencies = [
 
 [[package]]
 name = "volga-dev-cert"
-version = "0.15.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a12cb4c2bbefa0b61eef7c72ce6a5d2bbb5cfab993203ef00554a75991db33a5"
+checksum = "0ba816ddf8a947fd73dac31487101c329d16770dff5a9a3aea297408927aa2cc"
 dependencies = [
  "rcgen",
 ]
 
 [[package]]
 name = "volga-di"
-version = "0.15.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00e04ce02f0ab9813beb3c9ff8a2a90cf22854338ec8f445946f872cdefdedff"
+checksum = "a4a3a29b754acb1fbf9a8a2d23325f1bc4c2ce07945095ab989fa5e1b19f7648"
 dependencies = [
  "http 1.5.0",
 ]
 
 [[package]]
 name = "volga-macros"
-version = "0.15.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f41a7d225658c6d6e386a6be9546587a002b6a99c816864852889760d7c6604f"
+checksum = "094347dacbcfeea69714419d8f6f7c1ff513533f08302acbfa5f035352bc0e0f"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3590,9 +3590,9 @@ dependencies = [
 
 [[package]]
 name = "volga-oauth-client"
-version = "0.15.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "722fc1777d5d4eed8e2a6f0c4dfee2f6dc3581bbd0d33b411acc409ec8459ea2"
+checksum = "04b0904dbdd0b4ed9da847c3f8862e00964b24e9262af46da2a5fae065515ded"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3604,6 +3604,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "jsonwebtoken 12.0.0",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
@@ -3612,9 +3613,9 @@ dependencies = [
 
 [[package]]
 name = "volga-oauth-core"
-version = "0.15.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec41d854c5731c1062b8523a1ecaf99fd54c74f42378494b4f379f5038917a2b"
+checksum = "6a49f4812f973e08ff25fe4d2ac5fb66f6806a97a16d73b0730704dbd1b4465c"
 dependencies = [
  "http 1.5.0",
  "serde",
@@ -4021,12 +4022,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d43b0f71ce057da06bc0851b23ee24f3f86190b07203dd8f567d0b706a185202"
 dependencies = [
  "asn1-rs",
+ "aws-lc-rs",
  "data-encoding",
  "der-parser",
  "lazy_static",
  "nom",
  "oid-registry",
- "ring",
  "rusticata-macros",
  "thiserror",
  "time",

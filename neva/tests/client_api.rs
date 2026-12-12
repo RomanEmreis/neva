@@ -13,11 +13,11 @@ use std::time::Duration;
 const COUNT: usize = 25;
 
 async fn serve() -> (String, tokio::task::JoinHandle<()>) {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
 
     let mut app = App::new()
         .without_greeting()
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
     for i in 0..COUNT {
         app.map_tool(format!("tool-{i:02}"), move || async move {
             format!("tool {i}")
@@ -77,10 +77,10 @@ async fn list_all_walks_every_page() {
 /// `server/discover`, or `initialize` under `legacy-spec`.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_client_keeps_the_server_instructions() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let app = App::new().without_greeting().with_options(|o| {
         o.with_instructions("Recall before answering.")
-            .with_http(|h| h.bind(&addr).with_endpoint("/mcp"))
+            .with_http(|h| h.with_listener(listener).with_endpoint("/mcp"))
     });
     let server = tokio::spawn(async move { app.run().await });
     common::serving(&addr, &server).await;
@@ -178,11 +178,11 @@ type Gate = std::sync::Arc<tokio::sync::Notify>;
 /// A server holding its answers to `hold` and `hold_b` until their gates are
 /// released, and answering `quick` at once.
 async fn serve_held() -> (String, Gate, Gate, tokio::task::JoinHandle<()>) {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let (release, release_b) = (Gate::default(), Gate::default());
     let mut app = App::new()
         .without_greeting()
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
     for (name, gate, answer) in [("hold", &release, "held"), ("hold_b", &release_b, "held-b")] {
         let gate = gate.clone();
         app.map_tool(name, move || {
@@ -333,13 +333,13 @@ async fn a_raw_call_sends_the_callers_meta() {
     use neva::types::{CallToolRequestParams, RequestParamsMeta};
     use std::sync::{Arc, Mutex};
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let seen: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
     let log = seen.clone();
 
     let mut app = App::new()
         .without_greeting()
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
     app.map_tool("ping", || async { "pong" });
     let app = app.wrap_tools(move |ctx, next| {
         let meta = ctx

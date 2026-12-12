@@ -859,6 +859,49 @@ impl HttpServer<server::DefaultClaims, VolgaEngine> {
         self.url.proto = HttpProto::Https;
         self
     }
+
+    /// Runs this server on a socket the caller already bound, instead of
+    /// binding the [`bind`](Self::bind) address when the server starts.
+    ///
+    /// This is how a server gets a port from the OS (`127.0.0.1:0`) and learns
+    /// which one before it starts, or takes a socket bound before dropping
+    /// privileges or inherited from systemd socket activation.
+    ///
+    /// The listener's address becomes the server's address, as if passed to
+    /// `bind`: the URL in the startup banner and in the manifest, the OAuth
+    /// resource it defaults to, and whether `Origin` / `Host` checking is on
+    /// by default all follow it. Like [`with_auth`](Self::with_auth), the
+    /// listener is the engine's: [`with_engine`](Self::with_engine) does not
+    /// carry it over.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    /// use std::net::TcpListener;
+    ///
+    /// # fn main() -> std::io::Result<()> {
+    /// let listener = TcpListener::bind("127.0.0.1:0")?;
+    /// let addr = listener.local_addr()?;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http.with_listener(listener)));
+    /// // a client can now be pointed at `addr`
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_listener(mut self, listener: std::net::TcpListener) -> Self {
+        // Fails only for a descriptor that is not a bound socket; the bind
+        // address is then left as it was.
+        if let Ok(addr) = listener.local_addr() {
+            self.url.addr = addr.to_string();
+        }
+        // The engine is there until `start` takes it, and nothing configures
+        // a server after that.
+        if let Some(engine) = self.engine.as_mut() {
+            engine.listener = Some(listener);
+        }
+        self
+    }
 }
 
 #[cfg(feature = "http-client")]
@@ -1645,6 +1688,65 @@ mod engine_smoke_tests {
             err.to_string().contains("resource URI"),
             "`start` reports what building the server refused, got: {err}"
         );
+    }
+
+    /// A handed listener's address is the server's address, whatever `bind`
+    /// said: the context, the `Origin` / `Host` default and the label all
+    /// follow it (#159).
+    #[cfg(feature = "http-server-volga")]
+    #[test]
+    fn a_handed_listener_is_the_address() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let mut server = HttpServer::new("0.0.0.0:3000").with_listener(listener);
+
+        assert_eq!(
+            core::engine::HttpTransport::url_label(&server),
+            format!("http://{addr}/mcp")
+        );
+
+        let (ctx, _rx) = server.build_context_and_engine().unwrap();
+        assert_eq!(ctx.addr(), addr);
+        assert!(matches!(
+            ctx.origin_policy,
+            core::origin::OriginPolicy::Loopback
+        ));
+    }
+
+    /// The Volga engine serves on the listener it is handed, not on the bind
+    /// address -- here one nothing could serve on.
+    #[cfg(feature = "http-server-volga")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_volga_engine_serves_on_a_handed_listener() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut server = HttpServer::new("256.0.0.1:1").with_listener(listener);
+        // `with_listener` set the address too; put back one that cannot be
+        // bound, so only the listener can be what answers.
+        server.url.addr = "256.0.0.1:1".into();
+        bind_gate(&server);
+        let handle = <HttpServer<_, _> as Transport>::start(&mut server).unwrap();
+
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        stream
+            .write_all(b"DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut response = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut response))
+            .await
+            .expect("the server answers")
+            .unwrap();
+        assert!(
+            response.starts_with(b"HTTP/1.1 "),
+            "{}",
+            String::from_utf8_lossy(&response)
+        );
+
+        handle.token.cancel();
+        assert!(handle.drained.wait_or_abort(Duration::from_secs(5)).await);
     }
 }
 

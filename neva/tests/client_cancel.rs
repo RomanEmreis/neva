@@ -230,14 +230,14 @@ mod against_neva {
         Arc<AtomicUsize>,
         tokio::task::JoinHandle<()>,
     ) {
-        let addr = format!("127.0.0.1:{}", common::free_port());
+        let (listener, addr) = common::listener();
         let started = Arc::new(AtomicUsize::new(0));
         let stopped = Arc::new(AtomicUsize::new(0));
 
         let (on_start, on_stop) = (started.clone(), stopped.clone());
         let mut app = App::new()
             .without_greeting()
-            .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+            .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
         app.map_tool("slow", move || {
             let (on_start, on_stop) = (on_start.clone(), on_stop.clone());
             async move {

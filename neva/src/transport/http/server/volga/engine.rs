@@ -25,7 +25,8 @@ use super::routes;
 
 /// Default HTTP engine backed by [Volga](https://docs.rs/volga).
 ///
-/// The engine binds a `volga::App` to `ctx.addr`, registers the three
+/// The engine binds a `volga::App` to `ctx.addr`, or runs it on the listener
+/// it was handed, registers the three
 /// MCP routes under `ctx.endpoint`, and delegates every byte of protocol
 /// logic to the engine-agnostic helpers in
 /// [`crate::transport::http::core::handlers`].
@@ -43,12 +44,15 @@ pub struct VolgaEngine {
     pub(crate) auth: Option<AuthConfig>,
     #[cfg(feature = "server-tls")]
     pub(crate) tls: Option<TlsConfig>,
+    /// A socket the caller bound, served on instead of binding `ctx.addr`.
+    pub(crate) listener: Option<std::net::TcpListener>,
 }
 
 impl std::fmt::Debug for VolgaEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VolgaEngine")
             .field("auth", &self.auth.is_some())
+            .field("listener", &self.listener)
             .finish()
     }
 }
@@ -209,7 +213,11 @@ impl HttpEngine for VolgaEngine {
             server.map_get(path, routes::oauth_metadata);
         }
 
-        if let Err(e) = server.run().await {
+        let served = match self.listener {
+            Some(listener) => server.run_with_std_listener(listener).await,
+            None => server.run().await,
+        };
+        if let Err(e) = served {
             token.cancel();
             return Err(Error::new(ErrorCode::InternalError, e.to_string()));
         }
@@ -307,6 +315,7 @@ mod tests {
             auth: Some(AuthConfig::default().set_decoding_key(b"")),
             #[cfg(feature = "server-tls")]
             tls: None,
+            listener: None,
         };
 
         // A server that started anyway would serve until cancelled.

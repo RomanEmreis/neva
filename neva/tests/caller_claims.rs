@@ -24,18 +24,20 @@ const AGENT: &str = "memory-agent";
 type Seen = Arc<Mutex<Vec<Option<String>>>>;
 
 async fn serve() -> (String, Seen, tokio::task::JoinHandle<()>) {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let seen = Seen::default();
 
     let mut app = App::new()
         .without_greeting()
         .with_options(|o| {
             o.with_http(|h| {
-                h.bind(&addr).with_endpoint("/mcp").with_auth(|auth| {
-                    auth.with_aud([AUDIENCE])
-                        .with_iss([ISSUER])
-                        .set_decoding_key(SECRET)
-                })
+                h.with_listener(listener)
+                    .with_endpoint("/mcp")
+                    .with_auth(|auth| {
+                        auth.with_aud([AUDIENCE])
+                            .with_iss([ISSUER])
+                            .set_decoding_key(SECRET)
+                    })
             })
         })
         .wrap_tools({

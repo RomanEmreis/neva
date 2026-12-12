@@ -22,9 +22,9 @@ const RESOURCE: &str = "res://watched";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn subscription_streams_only_the_requested_notifications() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tools(|t| t.with_list_changed())
             .with_prompts(|p| p.with_list_changed())
             .with_resources(|r| r.with_list_changed().with_subscribe())
@@ -161,9 +161,10 @@ async fn subscription_streams_only_the_requested_notifications() {
 async fn subscription_is_narrowed_to_advertised_capabilities() {
     // A server that never advertises `listChanged` cannot promise it: the
     // acknowledgment reports an empty filter rather than refusing the stream.
-    let addr = format!("127.0.0.1:{}", common::free_port());
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
     app.map_tool("noop", || async { "ok" });
 
     let handle = tokio::spawn(async move { app.run().await });
@@ -212,9 +213,9 @@ async fn client_listen_delivers_to_registered_handlers() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tools(|t| t.with_list_changed())
     });
     app.map_tool("grow", |ctx: neva::Context| async move {
@@ -280,9 +281,9 @@ async fn client_cancel_ends_the_stream_over_http() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tools(|t| t.with_list_changed())
     });
     app.map_tool("grow", |ctx: neva::Context| async move {
@@ -364,9 +365,9 @@ async fn dropping_the_handle_ends_the_subscription() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tools(|t| t.with_list_changed())
     });
     app.map_tool("grow", |ctx: neva::Context| async move {
@@ -441,9 +442,9 @@ async fn disconnecting_ends_the_subscription_abruptly() {
     use neva::Client;
     use neva::client::SubscriptionEnd;
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tools(|t| t.with_list_changed())
             .with_resources(|r| r.with_list_changed().with_subscribe())
     });
@@ -515,9 +516,9 @@ async fn shutting_down_ends_live_subscriptions_gracefully() {
     use neva::Client;
     use neva::client::SubscriptionEnd;
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tools(|t| t.with_list_changed())
             .with_resources(|r| r.with_list_changed().with_subscribe())
     });
@@ -560,9 +561,11 @@ async fn shutting_down_without_subscriptions_does_not_wait() {
     // The drain is owed only to live subscriptions. A server that never opened
     // one must shut down as immediately as it did before the drain existed --
     // otherwise every server pays a subscription feature it does not use.
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let app = App::new()
-        .with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")))
+        .with_options(|opt| {
+            opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+        })
         // Long enough that waiting it out would be unmistakable.
         .with_shutdown_drain(Duration::from_secs(30));
     let (app, shutdown) = app.with_shutdown();
@@ -681,10 +684,10 @@ async fn a_notification_bus_delivers_across_instances() {
     let (tx, _) = tokio::sync::broadcast::channel(64);
     let bus = BroadcastBus(tx);
 
-    let addr_a = format!("127.0.0.1:{}", common::free_port());
-    let addr_b = format!("127.0.0.1:{}", common::free_port());
-    let a = tokio::spawn(instance(&addr_a, Some(bus.clone())).run());
-    let b = tokio::spawn(instance(&addr_b, Some(bus)).run());
+    let (listener_a, addr_a) = common::listener();
+    let (listener_b, addr_b) = common::listener();
+    let a = tokio::spawn(instance(listener_a, Some(bus.clone())).run());
+    let b = tokio::spawn(instance(listener_b, Some(bus)).run());
     common::serving(&addr_a, &a).await;
     common::serving(&addr_b, &b).await;
 
@@ -729,10 +732,10 @@ async fn a_notification_bus_delivers_across_instances() {
 /// default -- an instance delivers to its own subscribers and to nobody else's.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_bus_a_notification_stays_on_its_own_instance() {
-    let addr_a = format!("127.0.0.1:{}", common::free_port());
-    let addr_b = format!("127.0.0.1:{}", common::free_port());
-    let a = tokio::spawn(instance(&addr_a, None).run());
-    let b = tokio::spawn(instance(&addr_b, None).run());
+    let (listener_a, addr_a) = common::listener();
+    let (listener_b, addr_b) = common::listener();
+    let a = tokio::spawn(instance(listener_a, None).run());
+    let b = tokio::spawn(instance(listener_b, None).run());
     common::serving(&addr_a, &a).await;
     common::serving(&addr_b, &b).await;
 
@@ -801,9 +804,9 @@ impl NotificationBus for BroadcastBus {
 
 /// One instance of the same logical server: the tools are identical on both,
 /// only the address and the bus differ.
-fn instance(addr: &str, bus: Option<BroadcastBus>) -> App {
+fn instance(listener: std::net::TcpListener, bus: Option<BroadcastBus>) -> App {
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_tools(|t| t.with_list_changed())
             .with_resources(|r| r.with_list_changed().with_subscribe())
     });

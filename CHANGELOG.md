@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+* `HttpServer::with_listener`: the Volga HTTP server runs on a
+  `std::net::TcpListener` the caller bound. Its address replaces the bind
+  address (#159).
+
+### Changed
+* `neva::registry::Argument` is renamed `PackageArgument`, so `neva::prelude::*`
+  and `neva::registry::*` can be imported together (#155).
+* Requires volga 0.16. The HTTP server closes a connection that sends no
+  request headers for 30 s, volga's new default.
+
 ### Fixed
 * A client's requests to a stdio server that had exited waited out the request
   timeout; they now fail at once (#179).

@@ -141,11 +141,11 @@ async fn make_greeting(name: String) -> Json<Greeting> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tool_macro_emits_json_schema_2020() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
 
-    let app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
     let handle = tokio::spawn(async move { app.run().await });
     common::serving(&addr, &handle).await;
 
