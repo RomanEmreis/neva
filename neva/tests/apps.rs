@@ -18,9 +18,10 @@ use neva::{App, Context, client::Client};
 
 /// A UI-bound tool that answers with bare data when a UI will present it, and
 /// with a sentence when the text is all the caller gets.
-async fn serve(addr: &str) -> tokio::task::JoinHandle<()> {
+async fn serve(listener: std::net::TcpListener) -> tokio::task::JoinHandle<()> {
+    let addr = listener.local_addr().expect("a bound listener").to_string();
     let mut app = App::new().with_options(|opt| {
-        opt.with_http(|http| http.bind(addr).with_endpoint("/mcp"))
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
             .with_apps()
     });
 
@@ -39,7 +40,7 @@ async fn serve(addr: &str) -> tokio::task::JoinHandle<()> {
     });
 
     let handle = tokio::spawn(async move { app.run().await });
-    common::serving(addr, &handle).await;
+    common::serving(&addr, &handle).await;
     handle
 }
 
@@ -58,8 +59,8 @@ async fn get_time(client: &mut Client) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_declaring_apps_is_seen_as_one() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
-    let handle = serve(&addr).await;
+    let (listener, addr) = common::listener();
+    let handle = serve(listener).await;
 
     let mut client = Client::new().with_options(|opt| {
         opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
@@ -76,8 +77,8 @@ async fn a_client_declaring_apps_is_seen_as_one() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_declaring_nothing_gets_the_text_fallback() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
-    let handle = serve(&addr).await;
+    let (listener, addr) = common::listener();
+    let handle = serve(listener).await;
 
     let mut client = Client::new().with_options(|opt| {
         opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
@@ -96,8 +97,8 @@ async fn a_client_declaring_nothing_gets_the_text_fallback() {
 /// knows nothing about, which a handler can still read.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_reads_the_map_off_the_wire() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
-    let handle = serve(&addr).await;
+    let (listener, addr) = common::listener();
+    let handle = serve(listener).await;
     let http = reqwest::Client::builder()
         .no_proxy()
         .build()

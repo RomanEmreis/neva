@@ -19,12 +19,12 @@ const CALLERS: usize = 8;
 /// rather than depend on how fast anything is.
 #[tokio::test(flavor = "multi_thread")]
 async fn calls_from_many_tasks_are_in_flight_together() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
 
     let barrier = Arc::new(Barrier::new(CALLERS));
     let mut app = App::new()
         .without_greeting()
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
     app.map_tool("meet", move |name: String| {
         let barrier = barrier.clone();
         async move {

@@ -16,11 +16,11 @@ use std::time::Duration;
 const REFUSED: &str = "refused by middleware";
 
 async fn serve() -> (String, tokio::task::JoinHandle<()>) {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
 
     let mut app = App::new()
         .without_greeting()
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
     app.map_tool("ping", || async { "pong" });
     app.map_tool("forbidden", || async { "never answered" });
     app.wrap_tool("forbidden", |ctx, _next| async move {

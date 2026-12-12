@@ -48,11 +48,12 @@ async fn add_to_counter(delta: i64, counter: Dc<Counter>) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn dc_extractor_is_injected_not_advertised() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
 
     let app = App::new()
-        .with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")))
+        .with_options(|opt| {
+            opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+        })
         .add_singleton(Counter { value: 41 });
     let handle = tokio::spawn(async move { app.run().await });
     common::serving(&addr, &handle).await;

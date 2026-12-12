@@ -16,11 +16,10 @@ use neva::App;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stateless_discover_and_call() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new().with_options(|opt| {
         opt.with_instructions("Ping when in doubt.")
-            .with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+            .with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
     });
     app.map_tool("ping", || async move { "pong".to_string() });
     let handle = tokio::spawn(async move { app.run().await });

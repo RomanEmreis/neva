@@ -18,14 +18,13 @@ use std::sync::{Arc, Mutex};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn disconnecting_sends_no_notification() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
 
     let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let recorder = seen.clone();
 
     let mut app = App::new()
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")))
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")))
         .wrap_notification(move |ctx: MwContext, next: Next| {
             let recorder = recorder.clone();
             async move {

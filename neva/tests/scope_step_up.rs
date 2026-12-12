@@ -182,14 +182,19 @@ async fn authorization_server(consent: Consent, resource: String) -> String {
 ///
 /// The address is picked by the caller: the tokens need it as their audience
 /// before the server is up.
-async fn serve(addr: &str, issuer: &str, scopes: Option<&[&str]>) -> tokio::task::JoinHandle<()> {
+async fn serve(
+    listener: std::net::TcpListener,
+    issuer: &str,
+    scopes: Option<&[&str]>,
+) -> tokio::task::JoinHandle<()> {
+    let addr = listener.local_addr().expect("a bound listener").to_string();
     let resource = format!("http://{addr}/mcp");
     let issuer = issuer.to_owned();
     let scopes = scopes.map(|scopes| scopes.iter().map(|s| s.to_string()).collect::<Vec<_>>());
 
     let mut app = App::new().without_greeting().with_options(|o| {
         o.with_http(|h| {
-            h.bind(addr)
+            h.with_listener(listener)
                 .with_endpoint("/mcp")
                 .with_auth(|auth| auth.set_decoding_key(SECRET).with_aud([resource.as_str()]))
                 .with_oauth_metadata(|oauth| {
@@ -208,7 +213,7 @@ async fn serve(addr: &str, issuer: &str, scopes: Option<&[&str]>) -> tokio::task
         .with_scopes(["memory:write"]);
 
     let server = tokio::spawn(async move { app.run().await });
-    common::serving(addr, &server).await;
+    common::serving(&addr, &server).await;
     server
 }
 
@@ -224,12 +229,12 @@ fn text(result: &impl serde::Serialize) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_token_short_of_a_scope_steps_up_and_the_call_goes_through() {
     let consent = Consent::default();
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let issuer = authorization_server(consent.clone(), format!("http://{addr}/mcp")).await;
 
     // Advertising only `memory:read` is what makes the first token too
     // narrow for `forget`.
-    let server = serve(&addr, &issuer, Some(&["memory:read"])).await;
+    let server = serve(listener, &issuer, Some(&["memory:read"])).await;
 
     let mut client = Client::new().with_options(|o| {
         o.with_http(|h| {
@@ -271,9 +276,9 @@ async fn a_token_short_of_a_scope_steps_up_and_the_call_goes_through() {
 /// itself, with the scopes in its `data`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_that_cannot_step_up_gets_the_insufficient_scope_error() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let resource = format!("http://{addr}/mcp");
-    let server = serve(&addr, "https://auth.example.com", None).await;
+    let server = serve(listener, "https://auth.example.com", None).await;
 
     let mut client = Client::new().with_options(|o| {
         o.with_http(|h| {
@@ -307,8 +312,8 @@ async fn a_client_that_cannot_step_up_gets_the_insufficient_scope_error() {
 /// tools declare, so the two cannot drift apart.
 #[tokio::test(flavor = "multi_thread")]
 async fn scopes_supported_lists_what_the_tools_declare() {
-    let addr = format!("127.0.0.1:{}", common::free_port());
-    let server = serve(&addr, "https://auth.example.com", None).await;
+    let (listener, addr) = common::listener();
+    let server = serve(listener, "https://auth.example.com", None).await;
 
     let doc: Value = reqwest::get(format!(
         "http://{addr}/.well-known/oauth-protected-resource/mcp"

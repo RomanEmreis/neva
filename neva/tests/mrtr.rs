@@ -20,11 +20,10 @@ use neva::{
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tool_elicits_then_completes_over_two_rounds() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -123,11 +122,10 @@ async fn tool_elicits_then_completes_over_two_rounds() {
 /// location is still read -- after the spec one, and only if it is empty.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retry_stating_its_answers_in_meta_is_still_understood() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -223,11 +221,10 @@ async fn final_round_replay_is_idempotent_after_a_lost_response() {
     // the on_commit side effect fires exactly once across both finals.
     LOST_RESPONSE_COMMITS.store(0, Ordering::SeqCst);
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -355,11 +352,10 @@ async fn final_round_replay_is_idempotent_after_a_lost_response() {
 async fn an_ignored_answer_does_not_buy_a_second_run_of_the_final_round() {
     IGNORED_ANSWER_COMMITS.store(0, Ordering::SeqCst);
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -485,11 +481,10 @@ async fn an_ignored_answer_does_not_buy_a_second_run_of_the_final_round() {
 async fn a_round_that_failed_midway_through_its_commits_is_not_repeatable() {
     PARTIAL_COMMIT_CHARGES.store(0, Ordering::SeqCst);
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("checkout", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Confirm?")
@@ -614,11 +609,10 @@ async fn concurrent_final_round_retries_commit_exactly_once() {
     // reservation must still serialise them so the commit fires exactly once.
     CONCURRENT_FINAL_COMMITS.store(0, Ordering::SeqCst);
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -726,11 +720,10 @@ async fn distinct_answers_to_the_same_state_do_not_collide_in_the_cache() {
     // principal, no nonce) but supply DIFFERENT inputResponses. The final cache
     // is keyed by the state tag plus the answers digest, so the second flow must
     // see its own answer reflected -- never the first flow's cached result.
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -831,11 +824,10 @@ async fn effects_run_once_memo_caches_commit_fires_on_final_round() {
     CHARGES.store(0, Ordering::SeqCst);
     RECEIPTS.store(0, Ordering::SeqCst);
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("effectful", |ctx: Context| async move {
         let price: i32 = ctx
@@ -962,12 +954,11 @@ async fn effects_run_once_memo_caches_commit_fires_on_final_round() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn oversized_request_state_is_rejected() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
         .with_max_state_bytes(256) // smaller than the memoized payload
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("bloated", |ctx: Context| async move {
         let big: String = ctx.memo("big", async { Ok("x".repeat(2048)) }).await?;
@@ -1018,12 +1009,11 @@ async fn oversized_inbound_request_state_is_rejected_before_decoding() {
     // configured cap. It must be rejected on size *before* base64 decoding and
     // HMAC verification run, so the cap protects inbound retries -- not just the
     // outbound states the server mints.
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
         .with_max_state_bytes(256)
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -1074,11 +1064,10 @@ async fn oversized_inbound_request_state_is_rejected_before_decoding() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn replaying_request_state_against_a_different_request_is_rejected() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -1155,11 +1144,11 @@ async fn replaying_request_state_against_a_different_request_is_rejected() {
 async fn a_request_state_minted_by_another_service_is_rejected() {
     /// Both servers are the same MCP service by name, tool and parameters, and
     /// differ only in the identity they bind their states to.
-    async fn spawn(addr: &str, audience: &str) -> tokio::task::JoinHandle<()> {
+    async fn spawn(listener: std::net::TcpListener, audience: &str) -> tokio::task::JoinHandle<()> {
         let mut app = App::new()
             .with_request_state_secret(b"fleet-wide-secret")
             .with_request_state_audience(audience)
-            .with_options(|o| o.with_http(|h| h.bind(addr).with_endpoint("/mcp")));
+            .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
         app.map_tool("greet", |ctx: Context| async move {
             let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -1172,10 +1161,10 @@ async fn a_request_state_minted_by_another_service_is_rejected() {
         tokio::spawn(async move { app.run().await })
     }
 
-    let weather_addr = format!("127.0.0.1:{}", common::free_port());
-    let billing_addr = format!("127.0.0.1:{}", common::free_port());
-    let weather = spawn(&weather_addr, "https://weather.example.com/mcp").await;
-    let billing = spawn(&billing_addr, "https://billing.example.com/mcp").await;
+    let (weather_listener, weather_addr) = common::listener();
+    let (billing_listener, billing_addr) = common::listener();
+    let weather = spawn(weather_listener, "https://weather.example.com/mcp").await;
+    let billing = spawn(billing_listener, "https://billing.example.com/mcp").await;
     common::serving(&weather_addr, &weather).await;
     common::serving(&billing_addr, &billing).await;
 
@@ -1254,11 +1243,10 @@ async fn a_request_state_minted_by_another_service_is_rejected() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn eliciting_without_declared_capability_is_rejected() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -1332,11 +1320,10 @@ async fn client_drives_mrtr_elicitation_end_to_end() {
     C_CHARGES.store(0, Ordering::SeqCst);
     C_RECEIPTS.store(0, Ordering::SeqCst);
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("client_effectful", |ctx: Context| async move {
         let price: i32 = ctx
@@ -1412,11 +1399,10 @@ async fn client_drives_mrtr_elicitation_end_to_end() {
 /// keep their slots in order, and notifications produce no slot.
 #[tokio::test(flavor = "multi_thread")]
 async fn client_drives_mrtr_across_a_batch_end_to_end() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -1502,11 +1488,10 @@ async fn client_drives_mrtr_across_a_batch_end_to_end() {
 /// a per-slot tool failure is isolated, not fatal to the whole batch.
 #[tokio::test(flavor = "multi_thread")]
 async fn batch_isolates_a_single_slot_failure_after_elicitation() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -1592,11 +1577,10 @@ async fn batch_isolates_a_single_slot_failure_after_elicitation() {
 /// instead of looping the default 8 times.
 #[tokio::test(flavor = "multi_thread")]
 async fn configurable_max_rounds_caps_the_mrtr_loop() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -1638,11 +1622,10 @@ async fn configurable_max_rounds_caps_the_mrtr_loop() {
 /// send and erroring before it can retry.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_retry_budget_completes_a_single_question_flow() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -1692,11 +1675,10 @@ async fn one_retry_budget_completes_a_single_question_flow() {
 async fn tool_samples_then_completes_over_two_rounds() {
     use neva::types::sampling::{CreateMessageRequestParams, SamplingMessage};
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("summarize", |ctx: Context| async move {
         let params = CreateMessageRequestParams::new()
@@ -1788,11 +1770,10 @@ async fn tool_samples_then_completes_over_two_rounds() {
 /// `ListRootsResult`.
 #[tokio::test(flavor = "multi_thread")]
 async fn tool_lists_roots_then_completes_over_two_rounds() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("scan", |ctx: Context| async move {
         #[allow(deprecated)]
@@ -1878,11 +1859,10 @@ async fn tool_lists_roots_then_completes_over_two_rounds() {
 async fn client_drives_sampling_and_roots_end_to_end() {
     use neva::types::sampling::{CreateMessageRequestParams, CreateMessageResult, SamplingMessage};
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     // Two different kinds in one call: each is a separate round, and both
     // replay from the same `requestState` log.
@@ -1945,11 +1925,10 @@ async fn client_drives_sampling_and_roots_end_to_end() {
 async fn a_sampling_handler_that_fails_fails_the_call() {
     use neva::types::sampling::{CreateMessageRequestParams, SamplingMessage};
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("summarise", |ctx: Context| async move {
         let params = CreateMessageRequestParams::new()
@@ -1989,11 +1968,10 @@ async fn a_sampling_handler_that_fails_fails_the_call() {
 /// server unable to complete the call at all.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_with_an_empty_roots_list_still_answers() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("scan", |ctx: Context| async move {
         #[allow(deprecated)]
@@ -2036,11 +2014,10 @@ async fn a_client_with_an_empty_roots_list_still_answers() {
 async fn sampling_without_declared_capability_is_rejected() {
     use neva::types::sampling::{CreateMessageRequestParams, SamplingMessage};
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("summarize", |ctx: Context| async move {
         let params =
@@ -2097,11 +2074,10 @@ async fn sampling_without_declared_capability_is_rejected() {
 async fn one_round_carries_every_input_the_handler_asked_for() {
     use neva::types::sampling::{CreateMessageRequestParams, SamplingMessage};
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("intake", |ctx: Context| async move {
         let form: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -2209,11 +2185,10 @@ async fn one_round_carries_every_input_the_handler_asked_for() {
 /// call having run and failed.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_of_the_wrong_shape_is_a_protocol_error() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("greet", |ctx: Context| async move {
         let params: ElicitRequestParams = ElicitRequestParams::form("Your name?")
@@ -2272,11 +2247,10 @@ async fn an_answer_of_the_wrong_shape_is_a_protocol_error() {
 async fn a_handler_asks_only_for_what_the_caller_declared() {
     use neva::types::sampling::{CreateMessageRequestParams, SamplingMessage};
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_request_state_secret(b"test-secret")
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("ask", |ctx: Context| async move {
         if ctx.client_capabilities().elicitation.is_some() {
@@ -2337,9 +2311,9 @@ async fn a_handler_asks_only_for_what_the_caller_declared() {
 /// by the MRTR shapes would refuse a request this server was written to serve.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_custom_method_owns_its_own_params() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
-    let mut app = App::new().with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new()
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_handler("custom/echo", || async move { "served" });
 

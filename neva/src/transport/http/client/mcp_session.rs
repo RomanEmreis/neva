@@ -66,7 +66,7 @@ impl McpSession {
             last_event_id: RwLock::new(None),
             retry_ms: std::sync::atomic::AtomicU64::new(UNSTATED_RETRY),
             cancellation_token: token,
-            url: Arc::from(url.to_url()),
+            url: Arc::from(url.as_str()),
             #[cfg(not(feature = "legacy-spec"))]
             streams: dashmap::DashMap::new(),
         }
@@ -204,11 +204,7 @@ mod tests {
     use uuid::Uuid;
 
     fn create_session() -> McpSession {
-        let url = ServiceUrl {
-            proto: HttpProto::Http,
-            addr: "localhost".to_string(),
-            endpoint: "init".to_string(),
-        };
+        let url = ServiceUrl::new(HttpProto::Http, "localhost", "init");
         let token = CancellationToken::new();
         McpSession::new(
             url,

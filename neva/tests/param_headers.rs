@@ -16,10 +16,10 @@ use neva::App;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn mirrored_headers_must_describe_the_call() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
 
     app.map_tool("query", |_region: String| async move { "ok".to_string() })
         .with_input_schema(|_| {
@@ -110,10 +110,10 @@ async fn mirrored_headers_must_describe_the_call() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_header_without_the_argument_it_mirrors_is_rejected() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
 
     // The handler takes no argument at all, so there is nothing to name: the
     // annotated `region` property exists only to be claimed by a header.
@@ -176,10 +176,10 @@ async fn a_header_without_the_argument_it_mirrors_is_rejected() {
 async fn a_batched_call_of_an_annotated_tool_still_runs() {
     use neva::client::Client;
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
 
     app.map_tool("query", |region: String| async move { region })
         .with_input_schema(|_| {
@@ -241,10 +241,10 @@ async fn a_batched_call_of_an_annotated_tool_still_runs() {
 async fn an_annotated_tool_survives_a_listing_that_is_stale_on_arrival() {
     use neva::client::Client;
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
 
     app.map_tool("query", |region: String| async move { region })
         .with_input_schema(|_| {
@@ -296,13 +296,13 @@ async fn the_retry_keeps_the_callers_meta() {
     use neva::types::{CallToolRequestParams, RequestParamsMeta, Response};
     use std::sync::{Arc, Mutex};
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let seen: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
     let log = seen.clone();
 
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
     app.map_tool("query", |region: String| async move { region })
         .with_input_schema(|_| {
             serde_json::json!({
@@ -370,10 +370,10 @@ async fn the_retry_keeps_the_callers_meta() {
 async fn the_refusal_recovery_pages_until_it_finds_the_tool() {
     use neva::client::Client;
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
 
     for i in 0..10 {
         app.map_tool(
@@ -443,10 +443,10 @@ async fn the_refusal_recovery_pages_until_it_finds_the_tool() {
 async fn a_recovery_that_stops_early_would_unblock_a_later_page() {
     use neva::client::Client;
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
 
     app.map_tool("a_query", |region: String| async move { region })
         .with_input_schema(|_| {
@@ -658,10 +658,10 @@ async fn concurrent_calls_of_an_annotated_tool_all_carry_their_headers() {
 
     const CALLERS: usize = 16;
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let (listener, addr) = common::listener();
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
 
     app.map_tool("query", |region: String| async move { region })
         .with_input_schema(|_| {

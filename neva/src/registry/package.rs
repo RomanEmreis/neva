@@ -2,7 +2,7 @@
 //! `packages` entries (something to install) and the `remotes` entries
 //! (something already running).
 
-use super::input::{Argument, Input, KeyValueInput};
+use super::input::{Input, KeyValueInput, PackageArgument};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -203,11 +203,11 @@ pub struct Package {
 
     /// Arguments passed to the server's own binary.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) package_arguments: Vec<Argument>,
+    pub(super) package_arguments: Vec<PackageArgument>,
 
     /// Arguments passed to whatever runs the binary (`docker`, `npx`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) runtime_arguments: Vec<Argument>,
+    pub(super) runtime_arguments: Vec<PackageArgument>,
 
     /// Which runner that is. Goes with
     /// [`runtime_arguments`](Self::with_runtime_argument); a Cargo package has
@@ -324,12 +324,12 @@ impl Package {
     ///
     /// # Examples
     /// ```rust
-    /// use neva::registry::{Argument, Package};
+    /// use neva::registry::{PackageArgument, Package};
     ///
     /// let package = Package::cargo("weather-mcp", "0.3.0")
-    ///     .with_package_argument(Argument::named("--port").with_default("3000"));
+    ///     .with_package_argument(PackageArgument::named("--port").with_default("3000"));
     /// ```
-    pub fn with_package_argument(mut self, argument: Argument) -> Self {
+    pub fn with_package_argument(mut self, argument: PackageArgument) -> Self {
         self.package_arguments.push(argument);
         self
     }
@@ -339,7 +339,7 @@ impl Package {
     ///
     /// # Examples
     /// ```rust
-    /// use neva::registry::{Argument, Package, RegistryType, Transport};
+    /// use neva::registry::{PackageArgument, Package, RegistryType, Transport};
     ///
     /// let package = Package::new(
     ///     RegistryType::Oci,
@@ -348,9 +348,9 @@ impl Package {
     ///     Transport::Stdio,
     /// )
     /// .with_runtime_hint("docker")
-    /// .with_runtime_argument(Argument::named("--network").with_value("host"));
+    /// .with_runtime_argument(PackageArgument::named("--network").with_value("host"));
     /// ```
-    pub fn with_runtime_argument(mut self, argument: Argument) -> Self {
+    pub fn with_runtime_argument(mut self, argument: PackageArgument) -> Self {
         self.runtime_arguments.push(argument);
         self
     }

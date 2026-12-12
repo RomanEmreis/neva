@@ -18,11 +18,11 @@ use neva::App;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn volga_engine_round_trip() {
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
 
-    let mut app =
-        App::new().with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")));
+    let mut app = App::new().with_options(|opt| {
+        opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+    });
 
     app.map_tool("ping", || async move { "pong".to_string() });
 

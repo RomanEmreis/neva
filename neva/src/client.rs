@@ -782,13 +782,13 @@ mod abandoned_request_tests {
     /// the id is never sent again, so it cannot reach another request.
     #[tokio::test(flavor = "multi_thread")]
     async fn dropping_a_call_releases_its_slot() {
-        let addr = format!("127.0.0.1:{}", common::free_port());
+        let (listener, addr) = common::listener();
 
         let release = Arc::new(tokio::sync::Notify::new());
         let gate = release.clone();
         let mut app = App::new()
             .without_greeting()
-            .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+            .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
         app.map_tool("hold", move || {
             let gate = gate.clone();
             async move {
@@ -839,11 +839,11 @@ mod abandoned_request_tests {
     /// up on.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_quiet_client_keeps_no_slot_its_callers_gave_up_on() {
-        let addr = format!("127.0.0.1:{}", common::free_port());
+        let (listener, addr) = common::listener();
 
         let mut app = App::new()
             .without_greeting()
-            .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+            .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
         app.map_tool("stall", || async { std::future::pending::<String>().await });
         app.map_tool("quick", || async { "quick".to_string() });
         let server = tokio::spawn(async move { app.run().await });

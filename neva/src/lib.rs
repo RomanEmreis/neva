@@ -124,7 +124,7 @@ pub mod types;
 #[cfg(all(feature = "server", feature = "legacy-spec"))]
 use {chacha20poly1305 as _, sha2 as _};
 
-/// The integration tests' ports and wait, for the unit tests that start a
+/// The integration tests' listeners and wait, for the unit tests that start a
 /// server too: one copy, in `tests/common.rs`.
 #[cfg(all(test, feature = "http-server-volga", feature = "http-client"))]
 #[path = "../tests/common.rs"]

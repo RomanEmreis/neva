@@ -30,10 +30,10 @@ const MARKER: &str = "logged-before-next";
 async fn a_listen_stream_opens_with_its_acknowledgment() {
     install_subscriber();
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_options(|opt| {
-            opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp"))
+            opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
                 .with_tools(|t| t.with_list_changed())
         })
         // Logs *before* `next(ctx)`: by the time the listen handler queues its
@@ -175,11 +175,11 @@ async fn a_flood_before_the_acknowledgment_never_displaces_it() {
 
     install_subscriber();
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_options(|opt| {
             opt.with_http(|http| {
-                http.bind(&addr)
+                http.with_listener(listener)
                     .with_endpoint("/mcp")
                     .with_sse_log_queue(HELD)
             })
@@ -289,11 +289,15 @@ async fn a_flood_before_the_acknowledgment_never_displaces_it() {
 async fn a_burst_that_fills_the_sink_still_opens_the_subscription() {
     install_subscriber();
 
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
     let mut app = App::new()
         .with_options(|opt| {
-            opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp").with_sse_log_queue(1))
-                .with_tools(|t| t.with_list_changed())
+            opt.with_http(|http| {
+                http.with_listener(listener)
+                    .with_endpoint("/mcp")
+                    .with_sse_log_queue(1)
+            })
+            .with_tools(|t| t.with_list_changed())
         })
         // Synchronous, so nothing drains between them: with a capacity of one,
         // the channel is full by the time the listen handler runs.

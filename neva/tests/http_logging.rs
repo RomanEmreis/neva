@@ -47,10 +47,11 @@ async fn request_scoped_logging_streams_over_post() {
         .with(notification::fmt::layer())
         .init();
 
-    let port = common::free_port();
-    let addr = format!("127.0.0.1:{port}");
+    let (listener, addr) = common::listener();
     let mut app = App::new()
-        .with_options(|opt| opt.with_http(|http| http.bind(&addr).with_endpoint("/mcp")))
+        .with_options(|opt| {
+            opt.with_http(|http| http.with_listener(listener).with_endpoint("/mcp"))
+        })
         // Logs *after* `next(ctx)`: the terminal middleware has already completed
         // the response by then, so this only reaches the client if the SSE body
         // stays open until the whole pipeline is done.

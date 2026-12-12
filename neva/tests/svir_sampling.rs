@@ -97,12 +97,13 @@ async fn serve(
     Arc<Mutex<Vec<svir::Request>>>,
     tokio::task::JoinHandle<()>,
 ) {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
 
     let app = App::new().without_greeting();
     #[cfg(not(feature = "legacy-spec"))]
     let app = app.with_request_state_secret(b"test-secret");
-    let mut app = app.with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+    let mut app =
+        app.with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
 
     app.map_tool("add_up", |ctx: Context| async move {
         let ask = CreateMessageRequestParams::new()

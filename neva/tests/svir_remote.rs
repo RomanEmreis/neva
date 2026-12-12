@@ -24,11 +24,11 @@ use svir::{Part, TextFile, ToolCall, Toolbox};
 /// `cart`; plus `files.read` when `dotted` -- a name a model API cannot carry.
 /// Also a `review` prompt and `notes://{day}` resources.
 async fn serve(dotted: bool) -> (Arc<Client>, tokio::task::JoinHandle<()>) {
-    let addr = format!("127.0.0.1:{}", common::free_port());
+    let (listener, addr) = common::listener();
 
     let mut app = App::new()
         .without_greeting()
-        .with_options(|o| o.with_http(|h| h.bind(&addr).with_endpoint("/mcp")));
+        .with_options(|o| o.with_http(|h| h.with_listener(listener).with_endpoint("/mcp")));
     app.map_tool("add", |a: i64, b: i64| async move { a + b })
         .with_description("Adds two numbers.")
         .with_arg_names(["a", "b"]);
