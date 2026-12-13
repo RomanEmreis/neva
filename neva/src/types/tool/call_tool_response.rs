@@ -140,7 +140,16 @@ impl_from_for_call_tool_response! {
 
 #[cfg(feature = "server")]
 impl CallToolResponse {
-    /// Creates a single response
+    /// Creates a successful response holding one piece of content.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolResponse;
+    ///
+    /// let resp = CallToolResponse::new("Sunny, 21 C");
+    /// assert_eq!(resp.content.len(), 1);
+    /// assert!(!resp.is_error);
+    /// ```
     #[inline]
     pub fn new(text: impl Into<Content>) -> Self {
         Self {
@@ -150,7 +159,15 @@ impl CallToolResponse {
         }
     }
 
-    /// Creates an array of strings response
+    /// Creates a successful response holding several pieces of content, in order.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolResponse;
+    ///
+    /// let resp = CallToolResponse::array(["London: sunny", "Paris: rain"]);
+    /// assert_eq!(resp.content.len(), 2);
+    /// ```
     #[inline]
     pub fn array<T, I>(texts: T) -> Self
     where
@@ -165,7 +182,18 @@ impl CallToolResponse {
         }
     }
 
-    /// Creates a single structured JSON response
+    /// Creates a successful response holding `data` as structured content, and as JSON text
+    /// for a client that reads only text.
+    ///
+    /// If `data` cannot be serialized, it is an error response instead.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolResponse;
+    ///
+    /// let resp = CallToolResponse::json(serde_json::json!({ "temperature": 21.5 }));
+    /// assert_eq!(resp.struct_content, Some(serde_json::json!({ "temperature": 21.5 })));
+    /// ```
     #[inline]
     pub fn json<T: Serialize>(data: T) -> Self {
         match serde_json::to_value(&data) {
@@ -178,7 +206,19 @@ impl CallToolResponse {
         }
     }
 
-    /// Creates an array of structured JSON data response
+    /// Creates a successful response holding the items of `data` as a structured array, and
+    /// each item as JSON text.
+    ///
+    /// If an item cannot be serialized, it is an error response instead.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolResponse;
+    ///
+    /// let resp = CallToolResponse::array_json([1, 2, 3]);
+    /// assert_eq!(resp.content.len(), 3);
+    /// assert_eq!(resp.struct_content, Some(serde_json::json!([1, 2, 3])));
+    /// ```
     #[inline]
     pub fn array_json<T, I>(data: T) -> Self
     where
@@ -199,7 +239,19 @@ impl CallToolResponse {
         }
     }
 
-    /// Creates an error response
+    /// Creates an error response holding the message of `error`.
+    ///
+    /// The model sees the message, so it can correct the call; a JSON-RPC error is for a call
+    /// that could not be made at all.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolResponse;
+    /// use neva::error::{Error, ErrorCode};
+    ///
+    /// let resp = CallToolResponse::error(Error::new(ErrorCode::InvalidParams, "unknown city"));
+    /// assert!(resp.is_error);
+    /// ```
     #[inline]
     pub fn error(error: Error) -> Self {
         Self {
@@ -209,7 +261,7 @@ impl CallToolResponse {
         }
     }
 
-    /// Creates an empty response
+    /// Creates a successful response with no content.
     #[inline]
     pub fn empty() -> Self {
         Self {
@@ -219,9 +271,22 @@ impl CallToolResponse {
         }
     }
 
-    /// Creates a structure for existing text content.
+    /// Parses the response's text content as JSON and sets it as the structured content.
     ///
-    /// **Note:** If the content type is not a text, this won't get any effect.
+    /// One piece of text becomes the structure itself; several become an array of the ones
+    /// that parse. A response whose first piece is not text is returned unchanged, and one
+    /// whose single text does not parse becomes an error response.
+    ///
+    /// # Panics
+    /// if the response has no content.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolResponse;
+    ///
+    /// let resp = CallToolResponse::new(r#"{ "temperature": 21.5 }"#).with_structure();
+    /// assert_eq!(resp.struct_content, Some(serde_json::json!({ "temperature": 21.5 })));
+    /// ```
     #[inline]
     pub fn with_structure(mut self) -> Self {
         let item = &self.content[0];
@@ -252,7 +317,10 @@ impl CallToolResponse {
 
 #[cfg(feature = "client")]
 impl CallToolResponse {
-    /// Turns [`CallToolResponse`]'s structured content into `T`
+    /// Returns the structured content deserialized into `T`.
+    ///
+    /// # Errors
+    /// if the response has no structured content, or it does not deserialize into `T`.
     pub fn as_json<T: DeserializeOwned>(&self) -> Result<T, Error> {
         self.struct_content()
             .and_then(|c| serde_json::from_value(c.clone()).map_err(Into::into))

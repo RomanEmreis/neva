@@ -1,10 +1,24 @@
-//! MCP client TLS configuration
+//! The TLS configuration of the HTTP client transport.
 
 use crate::error::Error;
 use reqwest::{Certificate, Identity};
 use std::path::PathBuf;
 
-/// Represents TLS configuration for an MCP client
+/// The TLS configuration of the HTTP client, set with `HttpClient::with_tls`.
+///
+/// By default it trusts the system's root certificates, presents no client certificate, and
+/// verifies the server's certificate.
+///
+/// # Example
+/// ```no_run
+/// use neva::Client;
+///
+/// let client = Client::new()
+///     .with_options(|opt| opt.with_http(|http| http
+///         .with_tls(|tls| tls
+///             .with_ca("certs/ca.pem")
+///             .with_cert("certs/client.pem"))));
+/// ```
 #[derive(Debug)]
 pub struct TlsConfig {
     ca_path: Option<PathBuf>,
@@ -32,30 +46,61 @@ impl Default for TlsConfig {
 }
 
 impl TlsConfig {
-    /// Sets the path to a certificate file
+    /// Sets the PEM file holding the client certificate and its private key, presented to a
+    /// server that asks for one (mutual TLS).
+    ///
+    /// A file that cannot be read or parsed fails [`Client::connect`](crate::Client::connect).
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_tls(|tls| tls.with_cert("certs/client.pem"))));
+    /// ```
     pub fn with_cert(mut self, cert: impl Into<PathBuf>) -> Self {
         self.cert_path = Some(cert.into());
         self
     }
 
-    /// Sets the path to the CA (Client Authority) file
+    /// Sets the PEM file of a certificate authority to trust, in addition to the system's root
+    /// certificates.
+    ///
+    /// A file that cannot be read or parsed fails [`Client::connect`](crate::Client::connect).
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_tls(|tls| tls.with_ca("certs/ca.pem"))));
+    /// ```
     pub fn with_ca(mut self, path: impl Into<PathBuf>) -> Self {
         self.ca_path = Some(path.into());
         self
     }
 
-    /// Controls the use of certificate validation.
-    /// Setting this to `false` disables TLS certificate validation.
+    /// Sets whether the server's certificate is verified; `false` turns verification off.
     ///
     /// Default: `true`.
     ///
-    /// # Warning
+    /// # Security
+    /// With verification off, the client accepts any certificate for any host, expired ones
+    /// included, so anyone on the network path can impersonate the server. Use it only
+    /// against a server you control, such as one with a self-signed certificate in
+    /// development.
     ///
-    /// You should think very carefully before using this method. If
-    /// invalid certificates are trusted, *any* certificate for *any* site
-    /// will be trusted for use. This includes expired certificates. This
-    /// introduces significant vulnerabilities and should only be used
-    /// as a last resort.
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .bind("localhost:3000")
+    ///         .with_tls(|tls| tls.with_certs_verification(false))));
+    /// ```
     pub fn with_certs_verification(mut self, certs_verification: bool) -> Self {
         self.certs_verification = certs_verification;
         self

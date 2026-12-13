@@ -160,7 +160,7 @@ impl From<Page<'_, ResourceTemplate>> for ListResourceTemplatesResult {
 impl RequestParams for ListResourceTemplatesRequestParams {}
 
 impl ListResourceTemplatesResult {
-    /// Creates a new [`ListResourceTemplatesResult`]
+    /// Creates an empty list of resource templates with no next page.
     #[inline]
     pub fn new() -> Self {
         Default::default()
@@ -271,7 +271,6 @@ where
             unreachable!()
         };
         Box::pin(async move {
-            //let mut iter = params.args.into_iter().flatten().next();
             let args = Args::try_from(params)?;
             self.func.call(args).await.try_into().map_err(Into::into)
         })
@@ -295,7 +294,19 @@ impl Debug for ResourceTemplate {
 
 #[cfg(feature = "server")]
 impl ResourceTemplate {
-    /// Creates a new [`ResourceTemplate`]
+    /// Creates a template matching the URIs of `uri`, named `name`, with nothing else set.
+    ///
+    /// A `{name}` segment of `uri` matches one path segment and is handed to the read handler
+    /// as an argument. [`App::map_resource`](crate::App::map_resource) creates one and
+    /// registers its handler.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceTemplate;
+    ///
+    /// let template = ResourceTemplate::new("file:///logs/{date}", "log");
+    /// assert_eq!(template.name, "log");
+    /// ```
     #[inline]
     pub fn new<U: Into<Uri>, S: Into<String>>(uri: U, name: S) -> Self {
         Self {
@@ -312,25 +323,72 @@ impl ResourceTemplate {
         }
     }
 
-    /// Sets a title for a resource template
+    /// Sets a human-readable title, which a client shows in place of the name.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let mut app = App::new();
+    /// app.map_resource("file:///logs/{date}", "log", |date: String| async move {
+    ///     (format!("file:///logs/{date}"), format!("Log for {date}"))
+    /// })
+    /// .with_title("Daily log");
+    /// ```
     pub fn with_title(&mut self, title: impl Into<String>) -> &mut Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets a description for a resource template
+    /// Sets a description of the resources the template matches, which a model may read.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let mut app = App::new();
+    /// app.map_resource("file:///logs/{date}", "log", |date: String| async move {
+    ///     (format!("file:///logs/{date}"), format!("Log for {date}"))
+    /// })
+    /// .with_description("The server log of one day, as YYYY-MM-DD.");
+    /// ```
     pub fn with_description(&mut self, description: &str) -> &mut Self {
         self.descr = Some(description.into());
         self
     }
 
-    /// Sets a MIME type for all matching resources
+    /// Sets the MIME type of the contents of every resource the template matches.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let mut app = App::new();
+    /// app.map_resource("file:///logs/{date}", "log", |date: String| async move {
+    ///     (format!("file:///logs/{date}"), format!("Log for {date}"))
+    /// })
+    /// .with_mime("text/plain");
+    /// ```
     pub fn with_mime(&mut self, mime: &str) -> &mut Self {
         self.mime = Some(mime.into());
         self
     }
 
-    /// Sets annotations for the resource template
+    /// Sets the annotations that tell the client how to use or show the resources, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, types::Role};
+    ///
+    /// let mut app = App::new();
+    /// app.map_resource("file:///logs/{date}", "log", |date: String| async move {
+    ///     (format!("file:///logs/{date}"), format!("Log for {date}"))
+    /// })
+    /// .with_annotations(|a| a.with_audience(Role::Assistant).with_priority(0.3));
+    /// ```
     pub fn with_annotations<F>(&mut self, config: F) -> &mut Self
     where
         F: FnOnce(Annotations) -> Annotations,
@@ -339,7 +397,22 @@ impl ResourceTemplate {
         self
     }
 
-    /// Sets a list of roles that are allowed to read the resource
+    /// Sets the roles allowed to read the resources: a caller whose access token has any one
+    /// of them may.
+    ///
+    /// A caller with none of them is refused. Without roles, permissions or scopes the
+    /// resources are open to every caller.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let mut app = App::new();
+    /// app.map_resource("file:///logs/{date}", "log", |date: String| async move {
+    ///     (format!("file:///logs/{date}"), format!("Log for {date}"))
+    /// })
+    /// .with_roles(["admin"]);
+    /// ```
     #[cfg(feature = "http-server")]
     pub fn with_roles<T, I>(&mut self, roles: T) -> &mut Self
     where
@@ -350,7 +423,22 @@ impl ResourceTemplate {
         self
     }
 
-    /// Sets a list of permissions that are allowed to read the resource
+    /// Sets the permissions allowed to read the resources: a caller whose access token has any
+    /// one of them may.
+    ///
+    /// A caller with none of them is refused. Without roles, permissions or scopes the
+    /// resources are open to every caller.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let mut app = App::new();
+    /// app.map_resource("file:///logs/{date}", "log", |date: String| async move {
+    ///     (format!("file:///logs/{date}"), format!("Log for {date}"))
+    /// })
+    /// .with_permissions(["logs:read"]);
+    /// ```
     #[cfg(feature = "http-server")]
     pub fn with_permissions<T, I>(&mut self, permissions: T) -> &mut Self
     where
@@ -388,7 +476,18 @@ impl ResourceTemplate {
         self
     }
 
-    /// Sets the [`ResourceTemplate`] icons
+    /// Sets the icons a client may show for the template, replacing any set before.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, types::Icon};
+    ///
+    /// let mut app = App::new();
+    /// app.map_resource("file:///logs/{date}", "log", |date: String| async move {
+    ///     (format!("file:///logs/{date}"), format!("Log for {date}"))
+    /// })
+    /// .with_icons([Icon::new("https://example.com/log.png")]);
+    /// ```
     pub fn with_icons(&mut self, icons: impl IntoIterator<Item = Icon>) -> &mut Self {
         self.icons = Some(icons.into_iter().collect());
         self

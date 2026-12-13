@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   request headers for 30 s, volga's new default.
 
 ### Fixed
+* `RequestSchema::of`, `ElicitRequestFormParams::with_schema` and `ToolSchema::with_schema`
+  marked the required fields of a type optional and its optional fields required.
+* `ClientTasksCapability::with_all` declared only sampling as a task request,
+  not elicitation (`legacy-spec`).
 * A client's requests to a stdio server that had exited waited out the request
   timeout; they now fail at once (#179).
 * `App::run` over stdio did not return when stdin closed. It now returns once

@@ -31,7 +31,7 @@ mod progress;
 ))]
 pub(crate) mod sink;
 
-/// List of commands for Notifications
+/// The JSON-RPC method names of notifications.
 pub mod commands {
     /// Notification name that indicates that the notifications have initialized.
     pub const INITIALIZED: &str = "notifications/initialized";
@@ -121,7 +121,7 @@ impl Notification {
         Self::new(commands::CANCELLED, serde_json::to_value(params).ok())
     }
 
-    /// Create a new [`Notification`]
+    /// Creates a notification for `method` with `params`.
     #[inline]
     pub fn new(method: &str, params: Option<serde_json::Value>) -> Self {
         Self {

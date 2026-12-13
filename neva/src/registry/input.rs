@@ -114,51 +114,120 @@ impl Input {
 /// writing the setters once and pointing each type at its own `Input` is what
 /// keeps the four builders from drifting apart.
 macro_rules! input_setters {
-    ($($ty:ty => $input:ident),* $(,)?) => {$(
+    ($($ty:ident => $input:ident, $ctor:literal),* $(,)?) => {$(
         impl $ty {
-            /// Describes this value to whoever has to provide it.
+            #[doc = "Sets the description shown to whoever has to provide the value."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".with_description(\"API key for the weather provider\");")]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert_eq!(json[\"description\"], \"API key for the weather provider\");"]
+            #[doc = "```"]
             #[inline]
             pub fn with_description(mut self, description: impl Into<String>) -> Self {
                 self.$input().description = Some(description.into());
                 self
             }
 
-            /// Marks it as one the server cannot run without.
+            #[doc = "Marks the value as one the server cannot run without."]
+            #[doc = ""]
+            #[doc = "Default: optional."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".required();")]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert_eq!(json[\"isRequired\"], true);"]
+            #[doc = "```"]
             #[inline]
             pub fn required(mut self) -> Self {
                 self.$input().is_required = true;
                 self
             }
 
-            /// Marks it as a credential, so clients handle it as one.
+            #[doc = "Marks the value as a credential, which a client stores and shows as one."]
+            #[doc = ""]
+            #[doc = "Default: not a secret."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".secret();")]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert_eq!(json[\"isSecret\"], true);"]
+            #[doc = "```"]
             #[inline]
             pub fn secret(mut self) -> Self {
                 self.$input().is_secret = true;
                 self
             }
 
-            /// Says how the value should be read -- see [`InputFormat`].
+            #[doc = "Sets how a client reads the value."]
+            #[doc = ""]
+            #[doc = "Default: not said, which a client reads as [`InputFormat::String`]."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".with_format(InputFormat::FilePath);")]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert_eq!(json[\"format\"], \"filepath\");"]
+            #[doc = "```"]
             #[inline]
             pub fn with_format(mut self, format: InputFormat) -> Self {
                 self.$input().format = Some(format);
                 self
             }
 
-            /// Fixes the value, so the user is not asked for it.
+            #[doc = "Fixes the value, so the user is not asked for it."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".with_value(\"info\");")]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert_eq!(json[\"value\"], \"info\");"]
+            #[doc = "```"]
             #[inline]
             pub fn with_value(mut self, value: impl Into<String>) -> Self {
                 self.$input().value = Some(value.into());
                 self
             }
 
-            /// Sets what the user starts from when they *are* asked.
+            #[doc = "Sets the value a user who is asked starts from."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".with_default(\"info\");")]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert_eq!(json[\"default\"], \"info\");"]
+            #[doc = "```"]
             #[inline]
             pub fn with_default(mut self, default: impl Into<String>) -> Self {
                 self.$input().default = Some(default.into());
                 self
             }
 
-            /// Restricts the answer to these values.
+            #[doc = "Restricts the answer to `choices`, replacing any set before."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".with_choices([\"debug\", \"info\", \"warn\"]);")]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert_eq!(json[\"choices\"].as_array().map(Vec::len), Some(3));"]
+            #[doc = "```"]
             #[inline]
             pub fn with_choices<I, S>(mut self, choices: I) -> Self
             where
@@ -169,14 +238,34 @@ macro_rules! input_setters {
                 self
             }
 
-            /// Shows an example of the expected shape while the field is empty.
+            #[doc = "Sets an example of the expected shape, shown while the field is empty."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".with_placeholder(\"sk-...\");")]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert_eq!(json[\"placeholder\"], \"sk-...\");"]
+            #[doc = "```"]
             #[inline]
             pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
                 self.$input().placeholder = Some(placeholder.into());
                 self
             }
 
-            /// Gives `{curly_braces}` in the value something to stand for.
+            #[doc = "Declares the variable `name`, which `{name}` in the value stands for, and"]
+            #[doc = "what the user is asked for it."]
+            #[doc = ""]
+            #[doc = "# Example"]
+            #[doc = "```"]
+            #[doc = "use neva::registry::*;"]
+            #[doc = ""]
+            #[doc = concat!("let input = ", $ctor, ".with_value(\"https://{region}.example.com\")")]
+            #[doc = "    .with_variable(\"region\", Input::new().required());"]
+            #[doc = "let json = serde_json::to_value(&input).unwrap();"]
+            #[doc = "assert!(json[\"variables\"][\"region\"].is_object());"]
+            #[doc = "```"]
             #[inline]
             pub fn with_variable(mut self, name: impl Into<String>, variable: Input) -> Self {
                 self.$input().variables.insert(name.into(), variable);
@@ -356,9 +445,9 @@ impl PackageArgument {
 }
 
 input_setters! {
-    Input => input_mut,
-    KeyValueInput => input_mut,
-    PackageArgument => input_mut,
+    Input => input_mut, "Input::new()",
+    KeyValueInput => input_mut, "KeyValueInput::new(\"WEATHER_API_KEY\")",
+    PackageArgument => input_mut, "PackageArgument::named(\"--log-level\")",
 }
 
 #[cfg(test)]

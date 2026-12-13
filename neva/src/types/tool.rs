@@ -44,7 +44,7 @@ mod call_tool_response;
 #[cfg(feature = "server")]
 mod from_request;
 
-/// List of commands for Tools
+/// The JSON-RPC method names of tools.
 pub mod commands {
     /// Command name that returns a list of tools available on the server.
     pub const LIST: &str = "tools/list";
@@ -447,7 +447,7 @@ impl From<Page<'_, Tool>> for ListToolsResult {
 
 #[cfg(feature = "server")]
 impl ListToolsResult {
-    /// Create a new [`ListToolsResult`]
+    /// Creates an empty list of tools with no next page.
     #[inline]
     pub fn new() -> Self {
         Default::default()
@@ -456,13 +456,13 @@ impl ListToolsResult {
 
 #[cfg(feature = "client")]
 impl ListToolsResult {
-    /// Get tool by name
+    /// Returns the tool named `name`, if the list has one.
     #[inline]
     pub fn get(&self, name: impl AsRef<str>) -> Option<&Tool> {
         self.get_by(|t| t.name == name.as_ref())
     }
 
-    /// Get tool by condition
+    /// Returns the first tool for which `f` returns `true`.
     #[inline]
     pub fn get_by<F>(&self, mut f: F) -> Option<&Tool>
     where
@@ -537,10 +537,9 @@ impl ToolSchema {
 
     /// Deserializes a new [`ToolSchema`] from a JSON string.
     ///
-    /// > **Panics:** This constructor panics on malformed JSON and is kept
-    /// > with its existing signature for backwards compatibility. Prefer
-    /// > [`ToolSchema::from_value`] when the input is already a parsed
-    /// > [`serde_json::Value`] and you want fallible deserialization.
+    /// # Panics
+    /// if `json` is not a valid JSON Schema object. [`ToolSchema::from_value`] returns an
+    /// error instead.
     #[inline]
     pub fn from_json_str(json: &str) -> Self {
         serde_json::from_str(json).expect("InputSchema: Incorrect JSON string provided")
@@ -578,8 +577,16 @@ impl ToolSchema {
         Ok(schema)
     }
 
-    /// Adds a new property into the schema.
-    /// If a property with this name already exists, it overwrites it
+    /// Adds an optional property `name`, replacing a property of that name.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::tool::ToolSchema;
+    ///
+    /// let schema = ToolSchema::default()
+    ///     .with_prop("units", "metric or imperial", "string");
+    /// assert!(schema.properties.is_some());
+    /// ```
     pub fn with_prop<T: Into<PropertyType>>(
         self,
         name: &str,
@@ -589,8 +596,16 @@ impl ToolSchema {
         self.add_property_impl(name, descr, property_type.into())
     }
 
-    /// Adds a new required property into the schema.
-    /// If a property with this name already exists, it overwrites it
+    /// Adds a required property `name`, replacing a property of that name.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::tool::ToolSchema;
+    ///
+    /// let schema = ToolSchema::default()
+    ///     .with_required("city", "the city to forecast", "string");
+    /// assert!(schema.properties.is_some());
+    /// ```
     pub fn with_required<T: Into<PropertyType>>(
         self,
         name: &str,
@@ -600,12 +615,23 @@ impl ToolSchema {
         self.add_required_property_impl(name, descr, property_type.into())
     }
 
-    /// Builder-style: extend `self` with the properties of a
-    /// [`schemars`]-generated [`JsonSchema`] type.
+    /// Adds the properties of `T`'s JSON Schema, required where `T` requires them.
     ///
-    /// Note that this is distinct from the static [`ToolSchema::from_schema`]
-    /// -- `with_schema` is a chainable instance method, while `from_schema` is
-    /// a static constructor.
+    /// [`ToolSchema::from_schema`] builds a schema from `T` alone.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::tool::ToolSchema;
+    /// use schemars::JsonSchema;
+    ///
+    /// #[derive(JsonSchema)]
+    /// struct Args {
+    ///     city: String,
+    /// }
+    ///
+    /// let schema = ToolSchema::default().with_schema::<Args>();
+    /// assert!(schema.properties.is_some());
+    /// ```
     pub fn with_schema<T: JsonSchema>(self) -> Self {
         let json_schema = schemars::schema_for!(T);
         self.with_schema_impl(json_schema)
@@ -684,9 +710,7 @@ impl ToolSchema {
         let required = json_schema.get("required").and_then(|v| v.as_array());
         if let Some(props) = json_schema.get("properties").and_then(|v| v.as_object()) {
             for (field, def) in props {
-                let req = required
-                    .map(|arr| !arr.iter().any(|v| v == field))
-                    .unwrap_or(true);
+                let req = required.is_some_and(|arr| arr.iter().any(|v| v == field));
                 let type_str = def.get("type").and_then(|v| v.as_str()).unwrap_or("string");
                 self = if req {
                     self.add_required_property_impl(field, field, type_str.into())
@@ -852,7 +876,16 @@ where
 }
 
 impl CallToolRequestParams {
-    /// Creates a new [`CallToolRequestParams`] for the given tool name
+    /// Creates the params of a call to the tool `name`, with no arguments.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolRequestParams;
+    ///
+    /// let params = CallToolRequestParams::new("get_weather")
+    ///     .with_args([("city", "London")]);
+    /// assert_eq!(params.name, "get_weather");
+    /// ```
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -863,13 +896,33 @@ impl CallToolRequestParams {
         }
     }
 
-    /// Specifies tool arguments
+    /// Sets the arguments of the call, replacing any set before.
+    ///
+    /// Takes anything that converts into arguments: pairs of a name and a value, or a map.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolRequestParams;
+    ///
+    /// let params = CallToolRequestParams::new("add")
+    ///     .with_args([("a", 1), ("b", 2)]);
+    /// assert!(params.args.is_some());
+    /// ```
     pub fn with_args<Args: shared::IntoArgs>(mut self, args: Args) -> Self {
         self.args = args.into_args();
         self
     }
 
-    /// Sets the metadata for the request
+    /// Sets the request's `_meta`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{CallToolRequestParams, RequestParamsMeta};
+    ///
+    /// let params = CallToolRequestParams::new("get_weather")
+    ///     .with_meta(RequestParamsMeta::default());
+    /// assert!(params.meta.is_some());
+    /// ```
     pub fn with_meta(mut self, meta: RequestParamsMeta) -> Self {
         self.meta = Some(meta);
         self
@@ -884,8 +937,17 @@ impl CallToolRequestParams {
             Some(crate::types::ProgressToken::from(id));
     }
 
-    /// Sets the TTL for the [`CallToolRequestParams`],
-    /// which will be used if the tool is support tasks.
+    /// Asks the server to run the call as a task, kept for `ttl` milliseconds.
+    ///
+    /// A server or a tool that does not support tasks refuses such a call.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::CallToolRequestParams;
+    ///
+    /// let params = CallToolRequestParams::new("report").with_ttl(Some(60_000));
+    /// assert!(params.task.is_some());
+    /// ```
     #[cfg(feature = "tasks")]
     pub fn with_ttl(mut self, ttl: Option<usize>) -> Self {
         self.task = Some(TaskMetadata { ttl });
@@ -1308,30 +1370,60 @@ impl Tool {
         }
     }
 
-    /// Sets a title for a tool
+    /// Sets a human-readable title, which a client shows in place of the name.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Tool;
+    ///
+    /// let mut tool = Tool::new("get_weather", |city: String| async move { city });
+    /// tool.with_title("Weather forecast");
+    /// assert_eq!(tool.title.as_deref(), Some("Weather forecast"));
+    /// ```
     pub fn with_title(&mut self, title: impl Into<String>) -> &mut Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets a description for a tool
+    /// Sets the description a model reads to decide when to call the tool.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Tool;
+    ///
+    /// let mut tool = Tool::new("get_weather", |city: String| async move { city });
+    /// tool.with_description("Returns the forecast for a city.");
+    /// assert_eq!(tool.descr.as_deref(), Some("Returns the forecast for a city."));
+    /// ```
     pub fn with_description(&mut self, description: &str) -> &mut Self {
         self.descr = Some(description.into());
         self
     }
 
-    /// Sets an input schema for the tool.
+    /// Replaces the input schema generated from the handler with the one `config` returns.
     ///
-    /// > **Note:** Automatically generated schema will be overwritten
+    /// `config` takes an empty [`ToolInputSchema`](crate::types::ToolInputSchema). In the
+    /// default build that is a JSON Schema 2020-12 document
+    /// ([`InputSchema`](crate::types::schema_2020::InputSchema)); under `legacy-spec` it is
+    /// the typed `ToolSchema` with its `with_prop` and `with_required` builders.
     ///
-    /// The closure receives and returns a [`crate::types::ToolInputSchema`].
-    /// Under `legacy-spec` this is the typed `ToolSchema`
-    /// (with builder methods like `with_prop`/`with_required`); in the
-    /// default (MCP 2026-07-28) build it is
-    /// [`crate::types::schema_2020::InputSchema`] (a Value-shaped JSON
-    /// Schema 2020-12 wrapper). The schema model differs between flags,
-    /// so closure bodies that rely on the typed builder API do not carry
-    /// across the two profiles by design.
+    /// The schema does not change what the handler reads: a schema whose property names
+    /// disagree with the handler's arguments fails [`App::run`](crate::App::run) at startup.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Tool, ToolInputSchema};
+    /// use schemars::JsonSchema;
+    ///
+    /// #[derive(JsonSchema)]
+    /// struct Args {
+    ///     city: String,
+    /// }
+    ///
+    /// let mut tool = Tool::new("get_weather", |city: String| async move { city });
+    /// tool.with_arg_names(["city"])
+    ///     .with_input_schema(|_| ToolInputSchema::from_schema::<Args>());
+    /// ```
     pub fn with_input_schema<F>(&mut self, config: F) -> &mut Self
     where
         F: FnOnce(crate::types::ToolInputSchema) -> crate::types::ToolInputSchema,
@@ -1399,12 +1491,26 @@ impl Tool {
         self
     }
 
-    /// Sets an output schema for the tool.
+    /// Sets the schema of the tool's structured result to the one `config` returns.
     ///
-    /// > **Note:** Automatically generated schema will be overwritten
+    /// `config` takes an empty schema of the same type
+    /// [`with_input_schema`](Self::with_input_schema) does. A client can check a result
+    /// against it with `Tool::validate`.
     ///
-    /// See [`Self::with_input_schema`] for the closure-type note that
-    /// applies under each feature flag.
+    /// # Example
+    /// ```
+    /// use neva::types::{Tool, ToolInputSchema};
+    /// use schemars::JsonSchema;
+    ///
+    /// #[derive(JsonSchema)]
+    /// struct Forecast {
+    ///     temperature: f32,
+    /// }
+    ///
+    /// let mut tool = Tool::new("get_weather", |city: String| async move { city });
+    /// tool.with_output_schema(|_| ToolInputSchema::from_schema::<Forecast>());
+    /// assert!(tool.output_schema.is_some());
+    /// ```
     pub fn with_output_schema<F>(&mut self, config: F) -> &mut Self
     where
         F: FnOnce(crate::types::ToolInputSchema) -> crate::types::ToolInputSchema,
@@ -1413,7 +1519,20 @@ impl Tool {
         self
     }
 
-    /// Sets a list of roles that are allowed to invoke the tool
+    /// Sets the roles allowed to call the tool: a caller whose access token has any one of
+    /// them may.
+    ///
+    /// A caller with none of them is refused. Without roles, permissions or scopes the tool is
+    /// open to every caller.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let mut app = App::new();
+    /// app.map_tool("delete_user", |id: String| async move { id })
+    ///     .with_roles(["admin"]);
+    /// ```
     #[cfg(feature = "http-server")]
     pub fn with_roles<T, I>(&mut self, roles: T) -> &mut Self
     where
@@ -1424,7 +1543,20 @@ impl Tool {
         self
     }
 
-    /// Sets a list of permissions that are allowed to invoke the tool
+    /// Sets the permissions allowed to call the tool: a caller whose access token has any one
+    /// of them may.
+    ///
+    /// A caller with none of them is refused. Without roles, permissions or scopes the tool is
+    /// open to every caller.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let mut app = App::new();
+    /// app.map_tool("delete_user", |id: String| async move { id })
+    ///     .with_permissions(["users:delete"]);
+    /// ```
     #[cfg(feature = "http-server")]
     pub fn with_permissions<T, I>(&mut self, permissions: T) -> &mut Self
     where
@@ -1464,7 +1596,22 @@ impl Tool {
         self
     }
 
-    /// Configures the annotations for the tool
+    /// Sets the annotations that describe the tool's behavior to a client, configured by
+    /// `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed. They are hints: a client
+    /// must not rely on them for security.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Tool;
+    ///
+    /// let mut tool = Tool::new("delete_file", |path: String| async move { path });
+    /// tool.with_annotations(|a| a
+    ///     .with_title("Delete file")
+    ///     .with_destructive(true));
+    /// assert!(tool.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(&mut self, config: F) -> &mut Self
     where
         F: FnOnce(ToolAnnotations) -> ToolAnnotations,
@@ -1473,7 +1620,16 @@ impl Tool {
         self
     }
 
-    /// Sets the [`Tool`] icons
+    /// Sets the icons a client may show for the tool, replacing any set before.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Icon, Tool};
+    ///
+    /// let mut tool = Tool::new("get_weather", |city: String| async move { city });
+    /// tool.with_icons([Icon::new("https://example.com/weather.png")]);
+    /// assert_eq!(tool.icons.map(|icons| icons.len()), Some(1));
+    /// ```
     pub fn with_icons(&mut self, icons: impl IntoIterator<Item = Icon>) -> &mut Self {
         self.icons = Some(icons.into_iter().collect());
         self
@@ -1545,7 +1701,18 @@ impl Tool {
         self
     }
 
-    /// Sets the [`Tool`] icons
+    /// Sets whether the tool may, must or must not be called as a task.
+    ///
+    /// Default: not set, which a client reads as [`TaskSupport::Forbidden`].
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Tool, tool::TaskSupport};
+    ///
+    /// let mut tool = Tool::new("report", |period: String| async move { period });
+    /// tool.with_task_support(TaskSupport::Optional);
+    /// assert_eq!(tool.task_support(), Some(TaskSupport::Optional));
+    /// ```
     #[cfg(feature = "tasks")]
     pub fn with_task_support(&mut self, support: impl Into<TaskSupport>) -> &mut Self {
         self.exec = Some(ToolExecution::new(support.into()));
@@ -1687,14 +1854,13 @@ impl Tool {
 
 #[cfg(feature = "client")]
 impl Tool {
-    /// Validates [`CallToolResponse`] against this tool output schema.
+    /// Checks the structured content of `resp` against the tool's output schema, and returns
+    /// `resp` when it conforms.
     ///
-    /// Under the legacy feature set the schema is the typed `ToolSchema`
-    /// struct and is materialized via [`serde_json::to_value`]. Under
-    /// MCP 2026-07-28 the schema is already a [`serde_json::Value`]
-    /// (wrapped by [`crate::types::schema_2020::InputSchema`]), so we borrow
-    /// it directly via [`crate::types::schema_2020::InputSchema::as_value`]
-    /// -- no re-serialization is needed.
+    /// # Errors
+    /// with [`ParseError`](crate::error::ErrorCode::ParseError) if the tool has no output
+    /// schema, the schema is not valid, or `resp` has no structured content or content that
+    /// does not conform.
     pub fn validate<'a>(&self, resp: &'a CallToolResponse) -> Result<&'a CallToolResponse, Error> {
         let Some(schema_ref) = self.output_schema.as_ref() else {
             return Err(Error::new(
@@ -1721,7 +1887,7 @@ impl Tool {
 
 #[cfg(feature = "tasks")]
 impl Tool {
-    /// Returns a task support for the tool if specified.
+    /// Returns whether the tool may, must or must not be called as a task, if it says.
     #[inline]
     pub fn task_support(&self) -> Option<TaskSupport> {
         self.exec.as_ref().and_then(|e| e.task_support)
@@ -1730,28 +1896,47 @@ impl Tool {
 
 #[cfg(feature = "server")]
 impl ToolAnnotations {
-    /// Creates a new [`ToolAnnotations`]
+    /// Creates annotations with no hint set.
     #[inline]
     pub fn new() -> Self {
         Default::default()
     }
 
-    /// Deserializes a new [`ToolAnnotations`] from a JSON string
+    /// Parses annotations from a JSON string.
+    ///
+    /// # Panics
+    /// if `json` is not valid JSON or does not describe tool annotations.
     #[inline]
     pub fn from_json_str(json: &str) -> Self {
         serde_json::from_str(json).expect("ToolAnnotations: Incorrect JSON string provided")
     }
 
-    /// Sets a title for the tool.
+    /// Sets a human-readable title for the tool.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ToolAnnotations;
+    ///
+    /// let annotations = ToolAnnotations::new().with_title("Delete file");
+    /// assert_eq!(annotations.title.as_deref(), Some("Delete file"));
+    /// ```
     #[inline]
     pub fn with_title(mut self, title: &str) -> Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets/Unsets a hint that the tool may perform destructive updates to its environment.
+    /// Sets the hint that the tool may destroy or overwrite data, and the read-only hint to
+    /// `false`.
     ///
-    /// Also sets the readonly hint to `false`
+    /// # Example
+    /// ```
+    /// use neva::types::ToolAnnotations;
+    ///
+    /// let annotations = ToolAnnotations::new().with_destructive(true);
+    /// assert_eq!(annotations.destructive, Some(true));
+    /// assert_eq!(annotations.readonly, Some(false));
+    /// ```
     #[inline]
     pub fn with_destructive(mut self, destructive: bool) -> Self {
         self.destructive = Some(destructive);
@@ -1759,18 +1944,33 @@ impl ToolAnnotations {
         self
     }
 
-    /// Sets/Unsets a hint that the tool is idempotent.
-    /// So calling it repeatedly when it's `true` with the same arguments
-    /// will have no additional effect on its environment.
+    /// Sets the hint that calling the tool again with the same arguments has no further
+    /// effect, and the read-only hint to `false`.
     ///
-    /// Also sets the readonly hint to `false`
+    /// # Example
+    /// ```
+    /// use neva::types::ToolAnnotations;
+    ///
+    /// let annotations = ToolAnnotations::new().with_idempotent(true);
+    /// assert_eq!(annotations.idempotent, Some(true));
+    /// assert_eq!(annotations.readonly, Some(false));
+    /// ```
     pub fn with_idempotent(mut self, idempotent: bool) -> Self {
         self.idempotent = Some(idempotent);
         self.readonly = Some(false);
         self
     }
 
-    /// Sets/Unsets the hint that the tool may interact with an **"open world"** of external entities.
+    /// Sets the hint that the tool reaches an open world of external entities, such as the web,
+    /// rather than a closed domain.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ToolAnnotations;
+    ///
+    /// let annotations = ToolAnnotations::new().with_open_world(true);
+    /// assert_eq!(annotations.open_world, Some(true));
+    /// ```
     #[inline]
     pub fn with_open_world(mut self, open_world: bool) -> Self {
         self.open_world = Some(open_world);
@@ -1780,7 +1980,8 @@ impl ToolAnnotations {
 
 #[cfg(all(feature = "server", feature = "tasks"))]
 impl ToolExecution {
-    /// Creates a new [`ToolExecution`] with a task support
+    /// Creates the execution properties of a tool that `support` says may, must or must not be
+    /// called as a task.
     #[inline]
     pub fn new(support: TaskSupport) -> Self {
         Self {
@@ -2440,6 +2641,43 @@ mod tests {
         let av = serde_json::to_value(&a).unwrap();
         let bv = serde_json::to_value(&b).unwrap();
         assert_eq!(av, bv);
+    }
+
+    #[cfg(feature = "legacy-spec")]
+    #[derive(schemars::JsonSchema)]
+    #[allow(dead_code)]
+    struct Shipping {
+        address: String,
+        note: Option<String>,
+    }
+
+    #[cfg(feature = "legacy-spec")]
+    #[derive(schemars::JsonSchema)]
+    #[allow(dead_code)]
+    struct Preferences {
+        nickname: Option<String>,
+    }
+
+    #[test]
+    #[cfg(feature = "legacy-spec")]
+    fn a_schema_of_a_type_requires_the_fields_the_type_requires() {
+        let schema = ToolSchema::from_schema::<Shipping>();
+
+        assert_eq!(schema.properties.map(|props| props.len()), Some(2));
+        assert_eq!(schema.required, Some(vec!["address".to_string()]));
+    }
+
+    #[test]
+    #[cfg(feature = "legacy-spec")]
+    fn a_schema_of_a_type_with_only_optional_fields_requires_none() {
+        let schema = ToolSchema::default().with_schema::<Preferences>();
+
+        assert!(
+            schema
+                .properties
+                .is_some_and(|props| props.contains_key("nickname"))
+        );
+        assert_eq!(schema.required, None);
     }
 
     #[test]

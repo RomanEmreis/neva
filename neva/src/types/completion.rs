@@ -10,7 +10,7 @@ use super::{IntoResponse, RequestId, Response};
 #[cfg(feature = "server")]
 use crate::app::handler::RequestParams;
 
-/// List of commands for Completion
+/// The JSON-RPC method names of completion.
 pub mod commands {
     /// Command name that returns autocompletion options.
     pub const COMPLETE: &str = "completion/complete";
@@ -104,7 +104,7 @@ impl Completion {
 
 #[cfg(feature = "server")]
 impl CompleteResult {
-    /// Create a new [`CompleteResult`] object
+    /// Creates a result holding `completion`.
     #[inline]
     pub fn new(completion: Completion) -> Self {
         Self { completion }

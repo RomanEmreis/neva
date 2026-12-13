@@ -134,9 +134,13 @@ pub async fn dispatch_get_sse<E: HttpEngine>(
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// let resp = handle_post(req, &ctx).await;
-/// // engine translates `resp` into its native response type
+/// ```no_run
+/// use neva::transport::http::{HttpContext, HttpRequest, HttpResponse, handlers};
+///
+/// async fn post_route(req: HttpRequest, ctx: &HttpContext) -> HttpResponse {
+///     // The engine turns the neutral response into its own type.
+///     handlers::handle_post(req, ctx).await
+/// }
 /// ```
 pub async fn handle_post(req: HttpRequest, ctx: &HttpContext) -> HttpResponse {
     match prepare_post(req, ctx).await {
@@ -1514,9 +1518,12 @@ fn parse_session_id(headers: &HeaderMap) -> Option<uuid::Uuid> {
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// // in the engine's well-known route:
-/// let resp = E::adapt_response(handlers::handle_oauth_metadata(&ctx));
+/// ```no_run
+/// use neva::transport::http::{HttpContext, HttpEngine, handlers};
+///
+/// fn well_known_route<E: HttpEngine>(ctx: &HttpContext) -> E::Response {
+///     E::adapt_response(handlers::handle_oauth_metadata(ctx))
+/// }
 /// ```
 #[cfg(feature = "server-oauth")]
 pub fn handle_oauth_metadata(ctx: &HttpContext) -> HttpResponse {
@@ -1545,9 +1552,13 @@ pub fn handle_oauth_metadata(ctx: &HttpContext) -> HttpResponse {
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// // in a custom engine, when the bearer token is missing/invalid:
-/// let resp = E::adapt_response(handlers::handle_unauthorized(&ctx));
+/// ```no_run
+/// use neva::transport::http::{HttpContext, HttpEngine, handlers};
+///
+/// // When the bearer token is missing or invalid:
+/// fn reject<E: HttpEngine>(ctx: &HttpContext) -> E::Response {
+///     E::adapt_response(handlers::handle_unauthorized(ctx))
+/// }
 /// ```
 #[cfg(feature = "server-oauth")]
 pub fn handle_unauthorized(ctx: &HttpContext) -> HttpResponse {

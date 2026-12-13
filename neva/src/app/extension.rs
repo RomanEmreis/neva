@@ -27,20 +27,21 @@ pub use tasks::TasksExtension;
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```no_run
 /// use neva::App;
 /// use neva::app::extension::Extension;
 ///
-/// struct Echo;
-/// impl Extension for Echo {
-///     fn id(&self) -> &'static str { "com.example/echo" }
+/// struct Ping;
+///
+/// impl Extension for Ping {
+///     fn id(&self) -> &'static str { "com.example/ping" }
 ///     fn capability(&self) -> serde_json::Value { serde_json::json!({}) }
 ///     fn register(self, app: &mut App) {
-///         app.map_handler("com.example/echo", |msg: String| async move { msg });
+///         app.map_handler("com.example/ping", || async { "pong" });
 ///     }
 /// }
 ///
-/// let app = App::new().with_extension(Echo);
+/// let app = App::new().with_extension(Ping);
 /// ```
 pub trait Extension {
     /// Reverse-DNS identifier, e.g. `io.modelcontextprotocol/tasks`.

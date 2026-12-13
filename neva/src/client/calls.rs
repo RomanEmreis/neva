@@ -10,7 +10,15 @@
 use super::*;
 
 impl Client {
-    /// Sends a command to the MCP server
+    /// Sends a request for the JSON-RPC method `command` with `params`, and returns the
+    /// server's response as it came.
+    ///
+    /// For a method the client has no typed call for, such as one an extension adds. An error
+    /// the server answers with is in the returned [`Response`], not in the `Err`.
+    ///
+    /// # Errors
+    /// if the client is not connected, or the response does not arrive within the timeout set
+    /// by [`McpOptions::with_timeout`](crate::client::options::McpOptions::with_timeout).
     ///
     /// # Example
     /// ```no_run
@@ -28,7 +36,8 @@ impl Client {
     ///     client.connect().await?;
     ///
     ///     let params = MyCommandParams { param: "Hello MCP!".to_string() };
-    ///     let tools = client.command("my-command", Some(params)).await?;
+    ///     let response = client.command("my-command", Some(params)).await?;
+    ///     println!("{response:?}");
     ///
     ///     client.disconnect().await
     /// }
@@ -44,7 +53,7 @@ impl Client {
         self.send_request(request).await
     }
 
-    /// Requests a list of tools that MCP server provides
+    /// Requests one page of the server's tools (`tools/list`).
     #[deprecated(since = "0.7.0", note = "use `client.tools().list(cursor)`")]
     #[inline]
     pub async fn list_tools(&self, cursor: Option<Cursor>) -> Result<ListToolsResult, Error> {
@@ -256,7 +265,7 @@ impl Client {
         ))
     }
 
-    /// Requests a list of resources that MCP server provides
+    /// Requests one page of the server's resources (`resources/list`).
     #[deprecated(since = "0.7.0", note = "use `client.resources().list(cursor)`")]
     #[inline]
     pub async fn list_resources(
@@ -266,7 +275,7 @@ impl Client {
         self.resources().list(cursor).await
     }
 
-    /// Requests a list of resource templates that MCP server provides
+    /// Requests one page of the server's resource templates (`resources/templates/list`).
     #[deprecated(since = "0.7.0", note = "use `client.resources().templates(cursor)`")]
     #[inline]
     pub async fn list_resource_templates(
@@ -276,14 +285,14 @@ impl Client {
         self.resources().templates(cursor).await
     }
 
-    /// Requests a list of prompts that MCP server provides
+    /// Requests one page of the server's prompts (`prompts/list`).
     #[deprecated(since = "0.7.0", note = "use `client.prompts().list(cursor)`")]
     #[inline]
     pub async fn list_prompts(&self, cursor: Option<Cursor>) -> Result<ListPromptsResult, Error> {
         self.prompts().list(cursor).await
     }
 
-    /// Calls a tool that MCP server supports
+    /// Calls the tool `name` with `args` (`tools/call`).
     #[deprecated(since = "0.7.0", note = "use `client.tools().call(name, args)`")]
     #[inline]
     pub async fn call_tool<N, Args>(&self, name: N, args: Args) -> Result<CallToolResponse, Error>
@@ -294,7 +303,7 @@ impl Client {
         self.tools().call(name, args).await
     }
 
-    /// Calls a tool as a task and waits for its result
+    /// Calls the tool `name` with `args` as a task, and waits for its result.
     #[cfg(feature = "tasks")]
     #[deprecated(
         since = "0.7.0",
@@ -319,7 +328,7 @@ impl Client {
         builder.call(name, args).await
     }
 
-    /// Calls a tool
+    /// Calls a tool with fully formed `params` and returns the raw JSON-RPC response.
     #[deprecated(since = "0.7.0", note = "use `client.tools().call_raw(params)`")]
     #[inline]
     pub async fn call_tool_raw(&self, params: CallToolRequestParams) -> Result<Response, Error> {
@@ -408,14 +417,14 @@ impl Client {
         self.send_request(retry).await
     }
 
-    /// Requests resource contents from MCP server
+    /// Reads the contents of the resource at `uri` (`resources/read`).
     #[deprecated(since = "0.7.0", note = "use `client.resources().read(uri)`")]
     #[inline]
     pub async fn read_resource(&self, uri: impl Into<Uri>) -> Result<ReadResourceResult, Error> {
         self.resources().read(uri).await
     }
 
-    /// Gets a prompt that MCP server provides
+    /// Gets the prompt `name`, rendered with `args` (`prompts/get`).
     #[deprecated(since = "0.7.0", note = "use `client.prompts().get(name, args)`")]
     #[inline]
     pub async fn get_prompt<N, Args>(&self, name: N, args: Args) -> Result<GetPromptResult, Error>

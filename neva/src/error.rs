@@ -84,7 +84,7 @@ impl From<::svir::Error> for Error {
 }
 
 impl Error {
-    /// Creates a new [`Error`]
+    /// Creates an error with `code` and `message`.
     ///
     /// The code is an [`ErrorCode`] or its number; a number neva has no
     /// variant for is kept as [`ErrorCode::Other`].

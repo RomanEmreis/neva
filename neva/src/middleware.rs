@@ -20,7 +20,7 @@ pub mod wrap;
 
 const DEFAULT_MW_CAPACITY: usize = 8;
 
-/// Current middleware operation context.
+/// The message a middleware is handling, and what it can read about it.
 pub struct MwContext {
     /// Current JSON-RPC message
     pub msg: Message,
@@ -145,20 +145,19 @@ impl MwContext {
         }
     }
 
-    /// Returns current MCP [`Message`] ID
+    /// Returns the id of the message: the one a reply to a request has to carry.
     #[inline]
     pub fn id(&self) -> RequestId {
         self.msg.id()
     }
 
-    /// Returns current MCP session ID
+    /// Returns the session the message belongs to, if the transport has one.
     #[inline]
     pub fn session_id(&self) -> Option<&uuid::Uuid> {
         self.msg.session_id()
     }
 
-    /// If the current message type is [`Request`] returns a reference to it,
-    /// otherwise returns `None`
+    /// Returns the message if it is a request, and `None` otherwise.
     #[inline]
     pub fn request(&self) -> Option<&Request> {
         if let Message::Request(req) = &self.msg {
@@ -168,8 +167,8 @@ impl MwContext {
         }
     }
 
-    /// If the current message type is [`Request`] returns a mutable reference to it,
-    /// otherwise returns `None`
+    /// Returns the message if it is a request, for the middleware to change before `next`,
+    /// and `None` otherwise.
     #[inline]
     pub fn request_mut(&mut self) -> Option<&mut Request> {
         if let Message::Request(req) = &mut self.msg {
@@ -179,8 +178,7 @@ impl MwContext {
         }
     }
 
-    /// If the current request type is [`Response`] returns a reference to it,
-    /// otherwise returns `None`
+    /// Returns the message if it is a response, and `None` otherwise.
     #[inline]
     pub fn response(&self) -> Option<&Response> {
         if let Message::Response(resp) = &self.msg {
@@ -190,8 +188,8 @@ impl MwContext {
         }
     }
 
-    /// If the current request type is [`Response`] returns a mutable reference to it,
-    /// otherwise returns `None`
+    /// Returns the message if it is a response, for the middleware to change before `next`,
+    /// and `None` otherwise.
     #[inline]
     pub fn response_mut(&mut self) -> Option<&mut Response> {
         if let Message::Response(resp) = &mut self.msg {
@@ -201,8 +199,7 @@ impl MwContext {
         }
     }
 
-    /// If the current request type is [`Notification`] returns a reference to it,
-    /// otherwise returns `None`
+    /// Returns the message if it is a notification, and `None` otherwise.
     #[inline]
     pub fn notification(&self) -> Option<&Notification> {
         if let Message::Notification(notify) = &self.msg {
@@ -212,8 +209,8 @@ impl MwContext {
         }
     }
 
-    /// If the current request type is [`Notification`] returns a mutable reference to it,
-    /// otherwise returns `None`
+    /// Returns the message if it is a notification, for the middleware to change before
+    /// `next`, and `None` otherwise.
     #[inline]
     pub fn notification_mut(&mut self) -> Option<&mut Notification> {
         if let Message::Notification(notify) = &mut self.msg {
@@ -223,8 +220,8 @@ impl MwContext {
         }
     }
 
-    /// The claims of the caller's access token, when the current message is
-    /// a [`Request`] from an authenticated caller.
+    /// Returns the claims of the caller's access token, when the message is a [`Request`]
+    /// from an authenticated caller.
     ///
     /// The same claims a handler reads with `Context::claims`, and `None` in
     /// the same cases: a server without bearer auth, or one built without an
@@ -253,16 +250,24 @@ impl MwContext {
         }
     }
 
-    /// Resolves a service and returns a cloned instance.
-    /// `T` must implement `Clone` otherwise
-    /// use resolve_shared method that returns a shared pointer.
+    /// Returns a clone of the service `T` registered on the [`App`](crate::App), from this
+    /// message's DI scope.
+    ///
+    /// A `T` that is not `Clone` is taken with [`resolve_shared`](Self::resolve_shared).
+    ///
+    /// # Errors
+    /// if `T` is not registered or cannot be built.
     #[inline]
     #[cfg(feature = "di")]
     pub fn resolve<T: Send + Sync + Clone + 'static>(&self) -> Result<T, Error> {
         self.scope.resolve::<T>().map_err(Into::into)
     }
 
-    /// Resolves a service and returns a shared pointer
+    /// Returns the service `T` registered on the [`App`](crate::App), from this message's DI
+    /// scope, shared through an [`Arc`].
+    ///
+    /// # Errors
+    /// if `T` is not registered or cannot be built.
     #[inline]
     #[cfg(feature = "di")]
     pub fn resolve_shared<T: Send + Sync + 'static>(&self) -> Result<Arc<T>, Error> {

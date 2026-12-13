@@ -28,13 +28,18 @@ use std::fmt::Debug;
 /// `Arc<dyn Claims>` and inserts them into the inbound request's extensions
 /// before calling the `dispatch_post` helper:
 ///
-/// ```rust,ignore
+/// ```
+/// # #[cfg(feature = "http-server")] {
 /// use std::sync::Arc;
 /// use neva::auth::Claims;
+/// use neva::transport::http::HttpRequest;
 ///
-/// // in the engine's POST route, after decoding the bearer token:
-/// let claims: Arc<dyn Claims> = Arc::new(my_decoded_claims);
-/// neutral_req.extensions_mut().insert(claims);
+/// // In the engine's POST route, after decoding the bearer token:
+/// fn attach_claims(neutral_req: &mut HttpRequest, decoded: impl Claims) {
+///     let claims: Arc<dyn Claims> = Arc::new(decoded);
+///     neutral_req.extensions_mut().insert(claims);
+/// }
+/// # }
 /// ```
 ///
 /// # Examples

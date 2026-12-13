@@ -42,7 +42,7 @@ impl<'a> Greeter<'a> {
 
         let mut out = String::new();
 
-        // ╔══...══╗
+        // Top border
         out.push('╔');
         out.push_str(&"═".repeat(inner_width));
         out.push_str("╗\n");
@@ -68,7 +68,7 @@ impl<'a> Greeter<'a> {
         out.push_str(&" ".repeat(padding));
         out.push_str("║\n");
 
-        // ╚══...══╝
+        // Bottom border
         out.push('╚');
         out.push_str(&"═".repeat(inner_width));
         out.push_str("╝\n");
@@ -244,7 +244,8 @@ mod tests {
         assert!(!output.contains("Prompts"));
         assert!(!output.contains("Resource Templates"));
 
-        // No trailing blank line after the box close (output ends at ╝\n)
+        // No trailing blank line after the box close: the output ends with its bottom-right
+        // corner and a newline.
         assert!(
             output.trim_end().ends_with('╝'),
             "Output should end with box bottom"

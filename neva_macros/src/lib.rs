@@ -1,4 +1,8 @@
-//! A proc macro implementation for configuring tool
+//! Attribute macros for neva: they register a function as a tool, prompt, resource or
+//! handler, and derive the JSON Schema of a type.
+//!
+//! Use them through `neva`, which re-exports them; this crate is not meant to be a direct
+//! dependency.
 
 use proc_macro::TokenStream;
 use syn::{Token, parse_macro_input, punctuated::Punctuated};
@@ -9,7 +13,10 @@ mod client;
 mod server;
 mod shared;
 
-/// Maps the function to a tool
+/// Registers the function as a tool, named after the function.
+///
+/// The function is registered on the `App` when `App::run` starts it; it needs no `map_*`
+/// call.
 ///
 /// The function may be `async` or synchronous. A synchronous one returns its
 /// value directly and runs on the runtime thread that dispatched the call, so
@@ -51,6 +58,10 @@ mod shared;
 /// * `blocking` - Runs the handler on Tokio's blocking pool instead of the runtime thread that
 ///   dispatched the call. Applies to a synchronous function; on an `async fn` it is a compile
 ///   error.
+/// * `ui` - MCP Apps: the `ui://` resource that renders this tool's results.
+///   Needs neva's `apps` feature; the URI must use the reserved `ui://` scheme.
+/// * `visibility` - MCP Apps: who may call the tool, `["model"]`, `["app"]` or
+///   both (the default when omitted). Enforcement is the host's job.
 ///
 /// # Which shape to write
 ///
@@ -63,10 +74,6 @@ mod shared;
 ///
 /// `blocking` on a short body is a pessimization: the hand-off to another thread costs more than
 /// the body does.
-/// * `ui` - MCP Apps: the `ui://` resource that renders this tool's results.
-///   Needs neva's `apps` feature; the URI must use the reserved `ui://` scheme.
-/// * `visibility` - MCP Apps: who may call the tool, `["model"]`, `["app"]` or
-///   both (the default when omitted). Enforcement is the host's job.
 ///
 /// # MCP Apps Example
 /// ```ignore
@@ -161,7 +168,11 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Maps the function to a resource template
+/// Registers the function as a resource template: `resources/read` for a URI that matches
+/// `uri` calls it with the template's variables.
+///
+/// The function is registered on the `App` when `App::run` starts it; it needs no `map_*`
+/// call.
 ///
 /// The function may be `async` or synchronous. A synchronous one returns its
 /// value directly and runs on the runtime thread that dispatched the request;
@@ -254,12 +265,29 @@ pub fn resource(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Maps the list of resources function
+/// Registers the function as the handler that answers `resources/list`.
+///
+/// The function is registered on the `App` when `App::run` starts it; it needs no `map_*`
+/// call.
+/// It replaces the built-in handler, which lists the resources added with `App::add_resource`.
 ///
 /// The function may be `async` or synchronous. A synchronous one returns its
 /// value directly and runs on the runtime thread that dispatched the request;
 /// add the `blocking` attribute when the body really blocks, and it runs on
 /// Tokio's blocking pool instead. See `neva::marker` for which shape to write.
+///
+/// # Example
+/// ```ignore
+/// use neva::prelude::*;
+///
+/// #[resources]
+/// async fn list_resources(_params: ListResourcesRequestParams) -> Vec<Resource> {
+///     vec![
+///         Resource::new("res://readme", "readme"),
+///         Resource::new("res://license", "license"),
+///     ]
+/// }
+/// ```
 #[proc_macro_attribute]
 #[cfg(feature = "server")]
 pub fn resources(attr: TokenStream, item: TokenStream) -> TokenStream {
@@ -272,7 +300,10 @@ pub fn resources(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Maps the function to a prompt
+/// Registers the function as a prompt, named after the function.
+///
+/// The function is registered on the `App` when `App::run` starts it; it needs no `map_*`
+/// call.
 ///
 /// The function may be `async` or synchronous. A synchronous one returns its
 /// value directly and runs on the runtime thread that dispatched the request;
@@ -335,7 +366,11 @@ pub fn prompt(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Maps the function to a command handler
+/// Registers the function as the handler of the JSON-RPC method `command`.
+///
+/// The function is registered on the `App` when `App::run` starts it; it needs no `map_*`
+/// call.
+/// It replaces a handler already registered for that method, a built-in one included.
 ///
 /// The function may be `async` or synchronous. A synchronous one returns its
 /// value directly and runs on the runtime thread that dispatched the request;
@@ -368,12 +403,30 @@ pub fn handler(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Maps the completion function
+/// Registers the function as the handler that answers `completion/complete`.
+///
+/// The function is registered on the `App` when `App::run` starts it; it needs no `map_*`
+/// call.
+/// Without one, every completion request is answered with an empty list.
 ///
 /// The function may be `async` or synchronous. A synchronous one returns its
 /// value directly and runs on the runtime thread that dispatched the request;
 /// add the `blocking` attribute when the body really blocks, and it runs on
 /// Tokio's blocking pool instead. See `neva::marker` for which shape to write.
+///
+/// # Example
+/// ```ignore
+/// use neva::prelude::*;
+///
+/// #[completion]
+/// async fn complete(params: CompleteRequestParams) -> Vec<String> {
+///     ["rust", "ruby", "python"]
+///         .into_iter()
+///         .filter(|lang| lang.starts_with(params.arg.value.as_str()))
+///         .map(String::from)
+///         .collect()
+/// }
+/// ```
 #[proc_macro_attribute]
 #[cfg(feature = "server")]
 pub fn completion(attr: TokenStream, item: TokenStream) -> TokenStream {
@@ -386,7 +439,10 @@ pub fn completion(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Maps the elicitation handler function
+/// Registers the function as the client's handler for the server's `elicitation/create`
+/// requests.
+///
+/// The function is registered on the `Client` when it connects.
 ///
 /// The function may be `async` or synchronous. A synchronous one returns its
 /// value directly and runs on the runtime thread that dispatched the request;
@@ -411,8 +467,9 @@ pub fn completion(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///         email: "john@email.com".to_string(),
 ///         age: 30,
 ///     };
-///     elicitation::Validator::new(params)
-///         .validate(contact)
+///     params
+///         .into_form()
+///         .and_then(|form| elicitation::Validator::new(form).validate(contact))
 /// }
 /// ```
 #[proc_macro_attribute]
@@ -427,7 +484,10 @@ pub fn elicitation(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Maps the sampling handler function
+/// Registers the function as the client's handler for the server's `sampling/createMessage`
+/// requests.
+///
+/// The function is registered on the `Client` when it connects.
 ///
 /// The function may be `async` or synchronous. A synchronous one returns its
 /// value directly and runs on the runtime thread that dispatched the request;
@@ -457,7 +517,8 @@ pub fn sampling(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Provides a utility to extract a JSON schema of this type
+/// Derives `JsonSchema` for the type, so neva can describe it in a tool or elicitation
+/// schema.
 ///
 /// # Optional parameters
 /// * `all` - Applies also `derive(Debug, serde::Serialize, serde::Deserialize)`.

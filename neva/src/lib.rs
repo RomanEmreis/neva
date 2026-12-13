@@ -1,10 +1,13 @@
 //! # Neva
-//! Easy configurable MCP server and client SDK for Rust
+//! An SDK for the Model Context Protocol (MCP) in Rust: servers and clients.
+//!
+//! No feature is on by default: `server-full`, `client-full` or `full` turns on everything
+//! for that side.
 //!
 //! ## Dependencies
 //! ```toml
 //! [dependencies]
-//! neva = { version = "0.7.0", features = ["full"] }
+//! neva = { version = "0.10.0", features = ["full"] }
 //! tokio = { version = "1", features = ["full"] }
 //! ```
 //!
@@ -281,7 +284,7 @@ pub mod auth {
 }
 
 pub mod json {
-    //! JSON utilities
+    //! The JSON Schema derive that tool, prompt and elicitation types use.
 
     #[doc(hidden)]
     pub use schemars;
@@ -479,7 +482,7 @@ macro_rules! __prompt_args {
 }
 
 pub mod prelude {
-    //! Prelude with commonly used items
+    //! The types most servers and clients use, for a glob import: `use neva::prelude::*;`.
 
     pub use crate::error::*;
     pub use crate::json::*;

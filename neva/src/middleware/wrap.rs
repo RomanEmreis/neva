@@ -11,10 +11,11 @@ use crate::{
 use std::future::Future;
 
 impl App {
-    /// Registers a global middleware
+    /// Registers a middleware that every message the server receives runs through.
     ///
-    /// A middleware that returns without calling `next` answers the request
-    /// itself; [`Next`] says what reaches the caller.
+    /// Middlewares run in the order they are registered, the first one outermost. A
+    /// middleware that returns without calling `next` answers the request itself; [`Next`]
+    /// says what reaches the caller.
     ///
     /// # Examples
     ///
@@ -35,8 +36,17 @@ impl App {
         self
     }
 
-    /// Registers a global middleware that runs only
-    /// if the MCP server received a notification message
+    /// Registers a middleware that only the notifications the server receives run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_notification(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("notification");
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_notification<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -47,8 +57,17 @@ impl App {
         self
     }
 
-    /// Registers a global middleware that runs only
-    /// if the MCP server received a request message
+    /// Registers a middleware that only the requests the server receives run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_request(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("request {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_request<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -59,8 +78,18 @@ impl App {
         self
     }
 
-    /// Registers a global middleware that runs only
-    /// if the MCP server received a response message
+    /// Registers a middleware that only the responses the server receives run through: the
+    /// client's answers to requests the server sent.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_response(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("response {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_response<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -71,8 +100,18 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `tools/call` request
+    /// Registers a middleware that only `tools/call` requests run through, whichever tool they
+    /// call.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_tools(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("tool call {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_tools<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -85,8 +124,18 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `prompts/get` request
+    /// Registers a middleware that only `prompts/get` requests run through, whichever prompt
+    /// they get.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_prompts(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("prompt {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_prompts<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -99,8 +148,17 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `resources/read` request
+    /// Registers a middleware that only `resources/read` requests run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_resources(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("read {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_resources<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -113,8 +171,17 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `resources/list` request
+    /// Registers a middleware that only `resources/list` requests run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_list_resources(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("list resources {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_list_resources<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -127,8 +194,17 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `resources/templates/list` request
+    /// Registers a middleware that only `resources/templates/list` requests run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_list_resource_templates(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("list templates {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_list_resource_templates<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -141,8 +217,17 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `tools/list` request
+    /// Registers a middleware that only `tools/list` requests run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_list_tools(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("list tools {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_list_tools<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -155,8 +240,17 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `prompts/list` request
+    /// Registers a middleware that only `prompts/list` requests run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_list_prompts(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("list prompts {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_list_prompts<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -169,8 +263,20 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received an `initialize` request
+    /// Registers a middleware that only `initialize` requests run through.
+    ///
+    /// Only a legacy-protocol client sends `initialize`: an MCP 2026-07-28 client opens with
+    /// `server/discover`, which [`wrap_command`](Self::wrap_command) can wrap.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let app = App::new().wrap_init(|ctx: MwContext, next: Next| async move {
+    ///     eprintln!("initialize {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_init<F, R>(mut self, middleware: F) -> Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -181,8 +287,18 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received the command with the `name` request
+    /// Registers a middleware that only requests for the JSON-RPC method `name` run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let mut app = App::new();
+    /// app.wrap_command("server/discover", |ctx: MwContext, next: Next| async move {
+    ///     eprintln!("discover {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_command<F, R>(&mut self, name: &'static str, middleware: F) -> &mut Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -193,8 +309,18 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `tools/call` request
+    /// Registers a middleware that only `tools/call` requests for the tool `name` run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let mut app = App::new();
+    /// app.wrap_tool("delete_file", |ctx: MwContext, next: Next| async move {
+    ///     eprintln!("delete_file called: {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_tool<F, R>(&mut self, name: &'static str, middleware: F) -> &mut Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,
@@ -214,8 +340,18 @@ impl App {
         self
     }
 
-    /// Registers a middleware that runs only
-    /// if the MCP server received a `prompt/get` request
+    /// Registers a middleware that only `prompts/get` requests for the prompt `name` run through.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::prelude::*;
+    ///
+    /// let mut app = App::new();
+    /// app.wrap_prompt("analyze", |ctx: MwContext, next: Next| async move {
+    ///     eprintln!("analyze rendered: {:?}", ctx.id());
+    ///     next(ctx).await
+    /// });
+    /// ```
     pub fn wrap_prompt<F, R>(&mut self, name: &'static str, middleware: F) -> &mut Self
     where
         F: Fn(MwContext, Next) -> R + Clone + Send + Sync + 'static,

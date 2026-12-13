@@ -680,17 +680,17 @@ impl From<String> for Schema {
 }
 
 impl Schema {
-    /// Creates a new [`Schema`] instance with a [`StringSchema`] type.
+    /// Creates a `string` schema with no constraint.
     pub fn string() -> Self {
         Self::String(Default::default())
     }
 
-    /// Creates a new [`Schema`] instance with a [`NumberSchema`] type.
+    /// Creates a `number` schema with no constraint.
     pub fn number() -> Self {
         Self::Number(Default::default())
     }
 
-    /// Creates a new [`Schema`] instance typed `integer`.
+    /// Creates an `integer` schema with no constraint.
     ///
     /// Backed by [`NumberSchema`] -- the shape is the same -- but published as
     /// `"integer"`, which rejects `1.5` where `"number"` accepts it.
@@ -710,27 +710,27 @@ impl Schema {
         })
     }
 
-    /// Creates a new [`Schema`] instance with a [`BooleanSchema`] type.   
+    /// Creates a `boolean` schema.
     pub fn boolean() -> Self {
         Self::Boolean(Default::default())
     }
 
-    /// Creates a new [`Schema`] instance with a [`SingleUntitledEnum`] type.  
+    /// Creates a single-choice enum schema whose options have no titles.
     pub fn single_untitled_enum() -> Self {
         SingleUntitledEnum(Default::default())
     }
 
-    /// Creates a new [`Schema`] instance with a [`SingleTitledEnum`] type.  
+    /// Creates a single-choice enum schema whose options have titles.
     pub fn single_titled_enum() -> Self {
         SingleTitledEnum(Default::default())
     }
 
-    /// Creates a new [`Schema`] instance with a [`MultiUntitledEnum`] type.  
+    /// Creates a multiple-choice enum schema whose options have no titles.
     pub fn multi_untitled_enum() -> Self {
         MultiUntitledEnum(Default::default())
     }
 
-    /// Creates a new [`Schema`] instance with a [`MultiTitledEnum`] type.  
+    /// Creates a multiple-choice enum schema whose options have titles.
     pub fn multi_titled_enum() -> Self {
         MultiTitledEnum(Default::default())
     }
@@ -940,7 +940,7 @@ impl TitledMultiSelectEnumSchema {
 }
 
 impl EnumOptions {
-    /// Creates a new [`EnumOptions`]
+    /// Creates the options of a titled enum.
     #[inline]
     pub fn new(options: impl IntoIterator<Item = EnumOption>) -> Self {
         Self {
@@ -951,7 +951,7 @@ impl EnumOptions {
 }
 
 impl EnumOption {
-    /// Creates a new [`EnumOption`]
+    /// Creates an option `value`, shown to the user as `title`.
     #[inline]
     pub fn new<S: Into<String>>(value: S, title: S) -> Self {
         Self {
@@ -963,7 +963,7 @@ impl EnumOption {
 }
 
 impl EnumItems {
-    /// Create a new [`EnumItems`]
+    /// Creates the items of a multiple-choice enum, from its values.
     pub fn new<I, S>(items: I) -> Self
     where
         I: IntoIterator<Item = S>,

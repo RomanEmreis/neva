@@ -379,20 +379,50 @@ where
 
 #[cfg(feature = "server")]
 impl ReadResourceResult {
-    /// Creates a new read resource result
+    /// Creates a result with no contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{ReadResourceResult, TextResourceContents};
+    ///
+    /// let result = ReadResourceResult::new()
+    ///     .with_content(TextResourceContents::new("res://readme", "Read me first."));
+    /// assert_eq!(result.contents.len(), 1);
+    /// ```
     #[inline]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Add a resource content to the result
+    /// Adds `content` to the result, after the contents it has.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{ReadResourceResult, TextResourceContents};
+    ///
+    /// let result = ReadResourceResult::new()
+    ///     .with_content(TextResourceContents::new("res://readme", "Read me first."))
+    ///     .with_content(("res://license", "MIT"));
+    /// assert_eq!(result.contents.len(), 2);
+    /// ```
     #[inline]
     pub fn with_content(mut self, content: impl Into<ResourceContents>) -> Self {
         self.contents.push(content.into());
         self
     }
 
-    /// Add multiple resource contents to the result
+    /// Adds several contents to the result, after the contents it has.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{ReadResourceResult, TextResourceContents};
+    ///
+    /// let result = ReadResourceResult::new().with_contents([
+    ///     TextResourceContents::new("res://a", "first"),
+    ///     TextResourceContents::new("res://b", "second"),
+    /// ]);
+    /// assert_eq!(result.contents.len(), 2);
+    /// ```
     pub fn with_contents<T, I>(mut self, contents: T) -> Self
     where
         T: IntoIterator<Item = I>,
@@ -408,13 +438,24 @@ impl ReadResourceResult {
 // left a client-only build matching on variants and touching fields by hand.
 #[cfg(any(feature = "server", feature = "client"))]
 impl ResourceContents {
-    /// Creates a new resource content
+    /// Creates contents for `uri` with no data yet.
+    ///
+    /// The data is given with [`with_text`](Self::with_text), [`with_json`](Self::with_json) or
+    /// [`with_blob`](Self::with_blob).
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// let contents = ResourceContents::new("res://greeting").with_text("Hello");
+    /// assert_eq!(contents.text(), Some("Hello"));
+    /// ```
     #[inline]
     pub fn new(uri: impl Into<Uri>) -> Self {
         Self::Empty(EmptyResourceContents::new(uri))
     }
 
-    /// Returns the URI of the resource content
+    /// Returns the URI of the resource the contents belong to.
     #[inline]
     pub fn uri(&self) -> &Uri {
         match self {
@@ -425,7 +466,16 @@ impl ResourceContents {
         }
     }
 
-    /// Returns the URI of the resource content
+    /// Returns the text of the contents: the text of text contents, the string of JSON
+    /// contents that hold one, and `None` otherwise.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// let contents = ResourceContents::new("res://greeting").with_text("Hello");
+    /// assert_eq!(contents.text(), Some("Hello"));
+    /// ```
     #[inline]
     pub fn text(&self) -> Option<&str> {
         match self {
@@ -436,7 +486,7 @@ impl ResourceContents {
         }
     }
 
-    /// Returns the title of resource
+    /// Returns the title of the contents, if one is set.
     #[inline]
     pub fn title(&self) -> Option<&str> {
         match self {
@@ -447,7 +497,7 @@ impl ResourceContents {
         }
     }
 
-    /// Returns the annotations of resource
+    /// Returns the annotations of the contents, if any are set.
     #[inline]
     pub fn annotations(&self) -> Option<&Annotations> {
         match self {
@@ -458,7 +508,15 @@ impl ResourceContents {
         }
     }
 
-    /// Returns the URI of the resource content
+    /// Returns the bytes of blob contents, and `None` for any other kind.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// let contents = ResourceContents::new("res://logo").with_blob(vec![0x89, 0x50, 0x4e, 0x47]);
+    /// assert_eq!(contents.blob(), Some(&[0x89, 0x50, 0x4e, 0x47][..]));
+    /// ```
     #[inline]
     pub fn blob(&self) -> Option<&[u8]> {
         match self {
@@ -469,7 +527,27 @@ impl ResourceContents {
         }
     }
 
-    /// Returns the URI of the resource content
+    /// Deserializes the contents into `T`: JSON contents as they are, text contents parsed as
+    /// JSON.
+    ///
+    /// # Errors
+    /// if the contents are a blob or empty, or do not deserialize into `T`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// #[derive(serde::Deserialize)]
+    /// struct Config {
+    ///     port: u16,
+    /// }
+    ///
+    /// let contents = ResourceContents::new("res://config")
+    ///     .with_json(serde_json::json!({ "port": 8080 }));
+    /// let config: Config = contents.json()?;
+    /// assert_eq!(config.port, 8080);
+    /// # Ok::<(), neva::error::Error>(())
+    /// ```
     #[inline]
     pub fn json<T: DeserializeOwned>(&self) -> Result<T, Error> {
         match self {
@@ -486,7 +564,7 @@ impl ResourceContents {
         }
     }
 
-    /// Returns the mime type of the resource content
+    /// Returns the MIME type of the contents, if one is set.
     #[inline]
     pub fn mime(&self) -> Option<&str> {
         match self {
@@ -497,7 +575,17 @@ impl ResourceContents {
         }
     }
 
-    /// Sets the mime type of the resource content
+    /// Sets the MIME type of the contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// let contents = ResourceContents::new("res://page")
+    ///     .with_text("<h1>Hello</h1>")
+    ///     .with_mime("text/html");
+    /// assert_eq!(contents.mime(), Some("text/html"));
+    /// ```
     #[inline]
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         match self {
@@ -509,7 +597,17 @@ impl ResourceContents {
         self
     }
 
-    /// Sets the title of the resource
+    /// Sets a human-readable title for the contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// let contents = ResourceContents::new("res://readme")
+    ///     .with_text("Read me first.")
+    ///     .with_title("README");
+    /// assert_eq!(contents.title(), Some("README"));
+    /// ```
     #[inline]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         match self {
@@ -521,7 +619,21 @@ impl ResourceContents {
         self
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the contents, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    /// use neva::types::Role;
+    ///
+    /// let contents = ResourceContents::new("res://notes")
+    ///     .with_text("Internal notes.")
+    ///     .with_annotations(|a| a.with_audience(Role::Assistant).with_priority(0.2));
+    /// assert!(contents.annotations().is_some());
+    /// ```
     #[inline]
     pub fn with_annotations<F>(self, config: F) -> Self
     where
@@ -629,7 +741,19 @@ impl ResourceContents {
         }
     }
 
-    /// Sets the text of the resource content and make it [`TextResourceContents`]
+    /// Makes these text contents holding `text`.
+    ///
+    /// The URI, title, annotations and metadata stay. The MIME type stays on text contents
+    /// and on empty contents that have one, and is `text/plain` otherwise.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// let contents = ResourceContents::new("res://greeting").with_text("Hello");
+    /// assert_eq!(contents.text(), Some("Hello"));
+    /// assert_eq!(contents.mime(), Some("text/plain"));
+    /// ```
     #[inline]
     pub fn with_text(self, text: impl Into<String>) -> Self {
         let text = text.into();
@@ -669,7 +793,20 @@ impl ResourceContents {
         }
     }
 
-    /// Sets the text of the resource content and make it [`TextResourceContents`]
+    /// Makes these blob contents holding `blob`.
+    ///
+    /// The URI, title, annotations and metadata stay. The MIME type stays on text and JSON
+    /// contents and is cleared otherwise.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// let contents = ResourceContents::new("res://logo")
+    ///     .with_blob(vec![0x89, 0x50, 0x4e, 0x47])
+    ///     .with_mime("image/png");
+    /// assert_eq!(contents.blob().map(<[u8]>::len), Some(4));
+    /// ```
     #[inline]
     pub fn with_blob(self, blob: impl Into<Bytes>) -> Self {
         let blob = blob.into();
@@ -709,7 +846,22 @@ impl ResourceContents {
         }
     }
 
-    /// Sets the JSON text of the resource content and make it [`TextResourceContents`]
+    /// Makes these JSON contents holding `data`.
+    ///
+    /// The URI, title, annotations and metadata stay. The MIME type stays on JSON contents and
+    /// on empty contents that have one, and is `application/json` otherwise.
+    ///
+    /// # Panics
+    /// if `data` cannot be serialized to JSON, such as a map with non-string keys.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourceContents;
+    ///
+    /// let contents = ResourceContents::new("res://config")
+    ///     .with_json(serde_json::json!({ "port": 8080 }));
+    /// assert_eq!(contents.mime(), Some("application/json"));
+    /// ```
     #[inline]
     pub fn with_json<T: Serialize>(self, data: T) -> Self {
         let value = serde_json::to_value(data).expect("Failed to serialize JSON");
@@ -751,7 +903,15 @@ impl ResourceContents {
 }
 
 impl TextResourceContents {
-    /// Creates a text resource content
+    /// Creates text contents of the resource at `uri`, with the MIME type `text/plain`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::TextResourceContents;
+    ///
+    /// let contents = TextResourceContents::new("res://readme", "Read me first.");
+    /// assert_eq!(contents.text, "Read me first.");
+    /// ```
     #[inline]
     pub fn new(uri: impl Into<Uri>, text: impl Into<String>) -> Self {
         Self {
@@ -764,21 +924,53 @@ impl TextResourceContents {
         }
     }
 
-    /// Sets the mime type of the text resource content
+    /// Sets the MIME type of the contents.
+    ///
+    /// Default: `text/plain`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::TextResourceContents;
+    ///
+    /// let contents = TextResourceContents::new("res://page", "<h1>Hello</h1>")
+    ///     .with_mime("text/html");
+    /// assert_eq!(contents.mime.as_deref(), Some("text/html"));
+    /// ```
     #[inline]
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         self.mime = Some(mime.into());
         self
     }
 
-    /// Sets the title of the resource
+    /// Sets a human-readable title for the contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::TextResourceContents;
+    ///
+    /// let contents = TextResourceContents::new("res://readme", "Read me first.")
+    ///     .with_title("README");
+    /// assert_eq!(contents.title.as_deref(), Some("README"));
+    /// ```
     #[inline]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the contents, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Role, TextResourceContents};
+    ///
+    /// let contents = TextResourceContents::new("res://notes", "Internal notes.")
+    ///     .with_annotations(|a| a.with_audience(Role::Assistant));
+    /// assert!(contents.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(mut self, config: F) -> Self
     where
         F: FnOnce(Annotations) -> Annotations,
@@ -828,7 +1020,21 @@ impl TextResourceContents {
 }
 
 impl JsonResourceContents {
-    /// Creates a JSON resource content
+    /// Creates JSON contents of the resource at `uri` holding `value`, with the MIME type
+    /// `text/plain`.
+    ///
+    /// # Panics
+    /// if `value` cannot be serialized to JSON, such as a map with non-string keys.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::resource::JsonResourceContents;
+    ///
+    /// let config = serde_json::json!({ "port": 8080 });
+    /// let contents = JsonResourceContents::new("res://config", config)
+    ///     .with_mime("application/json");
+    /// assert_eq!(contents.value["port"], 8080);
+    /// ```
     #[inline]
     pub fn new<T: Serialize>(uri: impl Into<Uri>, value: T) -> Self {
         Self {
@@ -841,21 +1047,56 @@ impl JsonResourceContents {
         }
     }
 
-    /// Sets the mime type of the JSON resource content
+    /// Sets the MIME type of the contents.
+    ///
+    /// Default: `text/plain`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::resource::JsonResourceContents;
+    ///
+    /// let config = serde_json::json!({ "port": 8080 });
+    /// let contents = JsonResourceContents::new("res://config", config)
+    ///     .with_mime("application/json");
+    /// assert_eq!(contents.mime.as_deref(), Some("application/json"));
+    /// ```
     #[inline]
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         self.mime = Some(mime.into());
         self
     }
 
-    /// Sets the title of the resource
+    /// Sets a human-readable title for the contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::resource::JsonResourceContents;
+    ///
+    /// let config = serde_json::json!({ "port": 8080 });
+    /// let contents = JsonResourceContents::new("res://config", config)
+    ///     .with_title("Server config");
+    /// assert_eq!(contents.title.as_deref(), Some("Server config"));
+    /// ```
     #[inline]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the contents, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::resource::JsonResourceContents;
+    ///
+    /// let config = serde_json::json!({ "port": 8080 });
+    /// let contents = JsonResourceContents::new("res://config", config)
+    ///     .with_annotations(|a| a.with_priority(0.9));
+    /// assert!(contents.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(mut self, config: F) -> Self
     where
         F: FnOnce(Annotations) -> Annotations,
@@ -866,7 +1107,16 @@ impl JsonResourceContents {
 }
 
 impl BlobResourceContents {
-    /// Creates a blob resource content
+    /// Creates blob contents of the resource at `uri` holding `blob`, with no MIME type.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::BlobResourceContents;
+    ///
+    /// let contents = BlobResourceContents::new("res://logo", vec![0x89, 0x50, 0x4e, 0x47])
+    ///     .with_mime("image/png");
+    /// assert_eq!(contents.as_slice().len(), 4);
+    /// ```
     #[inline]
     pub fn new(uri: impl Into<Uri>, blob: impl Into<Bytes>) -> Self {
         Self {
@@ -879,21 +1129,53 @@ impl BlobResourceContents {
         }
     }
 
-    /// Sets the mime type of the blob resource content
+    /// Sets the MIME type of the contents.
+    ///
+    /// Default: none.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::BlobResourceContents;
+    ///
+    /// let contents = BlobResourceContents::new("res://logo", vec![0x89, 0x50, 0x4e, 0x47])
+    ///     .with_mime("image/png");
+    /// assert_eq!(contents.mime.as_deref(), Some("image/png"));
+    /// ```
     #[inline]
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         self.mime = Some(mime.into());
         self
     }
 
-    /// Sets the title of the resource
+    /// Sets a human-readable title for the contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::BlobResourceContents;
+    ///
+    /// let contents = BlobResourceContents::new("res://logo", vec![0x89, 0x50, 0x4e, 0x47])
+    ///     .with_title("Logo");
+    /// assert_eq!(contents.title.as_deref(), Some("Logo"));
+    /// ```
     #[inline]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the contents, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::BlobResourceContents;
+    ///
+    /// let contents = BlobResourceContents::new("res://logo", vec![0x89, 0x50, 0x4e, 0x47])
+    ///     .with_annotations(|a| a.with_priority(0.5));
+    /// assert!(contents.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(mut self, config: F) -> Self
     where
         F: FnOnce(Annotations) -> Annotations,
@@ -902,7 +1184,7 @@ impl BlobResourceContents {
         self
     }
 
-    /// Returns audio data as a slice of bytes
+    /// Returns the bytes of the contents.
     pub fn as_slice(&self) -> &[u8] {
         &self.blob
     }
@@ -921,7 +1203,7 @@ impl BlobResourceContents {
 }
 
 impl EmptyResourceContents {
-    /// Creates a empty resource content
+    /// Creates contents of the resource at `uri` with no data.
     #[inline]
     pub fn new(uri: impl Into<Uri>) -> Self {
         Self {
@@ -932,21 +1214,50 @@ impl EmptyResourceContents {
             meta: None,
         }
     }
-    /// Sets the mime type of the blob resource content
+
+    /// Sets the MIME type of the contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::resource::EmptyResourceContents;
+    ///
+    /// let contents = EmptyResourceContents::new("res://pending").with_mime("text/plain");
+    /// assert_eq!(contents.mime.as_deref(), Some("text/plain"));
+    /// ```
     #[inline]
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         self.mime = Some(mime.into());
         self
     }
 
-    /// Sets the title of the resource
+    /// Sets a human-readable title for the contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::resource::EmptyResourceContents;
+    ///
+    /// let contents = EmptyResourceContents::new("res://pending").with_title("Pending report");
+    /// assert_eq!(contents.title.as_deref(), Some("Pending report"));
+    /// ```
     #[inline]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the contents, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::resource::EmptyResourceContents;
+    ///
+    /// let contents = EmptyResourceContents::new("res://pending")
+    ///     .with_annotations(|a| a.with_priority(0.1));
+    /// assert!(contents.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(mut self, config: F) -> Self
     where
         F: FnOnce(Annotations) -> Annotations,

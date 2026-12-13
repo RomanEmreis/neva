@@ -59,10 +59,32 @@ impl std::fmt::Debug for TaskBuilder<'_> {
 }
 
 impl<'a> TaskBuilder<'a> {
-    /// Sets the time-to-live (in milliseconds) for the task.
+    /// Sets how long, in milliseconds, the server is asked to keep the task after it is
+    /// created.
     ///
-    /// This requests the server to retain the task for at most `ttl` milliseconds
-    /// after creation.
+    /// Without one, the server keeps it as long as it chooses.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{Client, error::Error};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), Error> {
+    /// let mut client = Client::new()
+    ///     .with_options(|opt| opt.with_default_http());
+    /// client.connect().await?;
+    ///
+    /// let result = client
+    ///     .tools()
+    ///     .as_task()
+    ///     .with_ttl(60_000)
+    ///     .call("report", [("period", "2026-Q4")])
+    ///     .await?;
+    ///
+    /// println!("{result:?}");
+    /// # client.disconnect().await
+    /// # }
+    /// ```
     pub fn with_ttl(mut self, ttl: usize) -> Self {
         self.metadata.ttl = Some(ttl);
         self
@@ -82,8 +104,8 @@ impl<'a> TaskBuilder<'a> {
     /// Sends a task-augmented `tools/call` request and waits for the task to complete.
     ///
     /// # Errors
-    /// Returns [`Error`] if the server does not support task-augmented tool calls,
-    /// or if the underlying request fails.
+    /// if the server does not support task-augmented tool calls, or the call or the task
+    /// fails.
     ///
     /// # Examples
     /// ```no_run
@@ -101,6 +123,7 @@ impl<'a> TaskBuilder<'a> {
     ///         .call("echo", [("message", "Hello MCP!")])
     ///         .await?;
     ///
+    ///     println!("{result:?}");
     ///     client.disconnect().await
     /// }
     /// ```

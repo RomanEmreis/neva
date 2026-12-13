@@ -3,7 +3,7 @@
 use crate::types::{IntoResponse, RequestId, Response, Uri, request::RequestParamsMeta};
 use serde::{Deserialize, Serialize};
 
-/// List of commands for Roots
+/// The JSON-RPC method names of roots.
 pub mod commands {
     /// Command name that requests a list of roots available from the client.
     pub const LIST: &str = "roots/list";
@@ -101,7 +101,7 @@ where
 }
 
 impl Root {
-    /// Creates a new [`Root`]
+    /// Creates a root at `uri` named `name`.
     pub fn new(uri: impl Into<Uri>, name: impl Into<String>) -> Self {
         Self {
             uri: uri.into(),

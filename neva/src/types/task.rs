@@ -27,7 +27,7 @@ pub(crate) const TASKS_EXTENSION_ID: &str = "io.modelcontextprotocol/tasks";
 
 const DEFAULT_TTL: usize = 30000;
 
-/// List of commands for Tasks
+/// The JSON-RPC method names of tasks.
 pub mod commands {
     /// Command name that returns a list of tasks that are currently running on the server.
     ///
@@ -518,7 +518,7 @@ impl From<TaskMetadata> for Task {
 
 #[cfg(feature = "legacy-spec")]
 impl ListTasksResult {
-    /// Creates a new [`ListTasksResult`]
+    /// Creates an empty list of tasks with no next page.
     #[inline]
     pub fn new() -> Self {
         Default::default()
@@ -526,7 +526,7 @@ impl ListTasksResult {
 }
 
 impl CreateTaskResult {
-    /// Creates a new [`CreateTaskResult`]
+    /// Creates the result that answers a task-augmented request with `task`.
     pub fn new(task: Task) -> Self {
         Self {
             #[cfg(not(feature = "legacy-spec"))]
@@ -538,7 +538,7 @@ impl CreateTaskResult {
 }
 
 impl Task {
-    /// Creates a new [`Task`] in `working` status and with a default TTL of 30 seconds.
+    /// Creates a task in `working` status with a new id and a TTL of 30 seconds.
     #[inline]
     pub fn new() -> Self {
         Self {

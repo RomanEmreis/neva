@@ -123,7 +123,7 @@ impl From<&str> for IconSize {
 }
 
 impl IconSize {
-    /// Creates a new [`IconSize`] with exact width and height
+    /// Creates a size of exactly `width` by `height` pixels.
     #[inline]
     pub fn new(width: usize, height: usize) -> Self {
         Self {
@@ -133,7 +133,7 @@ impl IconSize {
         }
     }
 
-    /// Creates a new [`IconSize`] that can be used with any size
+    /// Creates the size `any`, for a scalable icon such as an SVG.
     #[inline]
     pub fn any() -> Self {
         Self {
@@ -145,7 +145,15 @@ impl IconSize {
 }
 
 impl Icon {
-    /// Creates a new [`Icon`] with the specified URL
+    /// Creates an icon served from `url`: an `https:` URL or a `data:` URI.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Icon;
+    ///
+    /// let icon = Icon::new("https://example.com/logo.png");
+    /// assert_eq!(icon.src.to_string(), "https://example.com/logo.png");
+    /// ```
     #[inline]
     pub fn new(url: impl Into<Uri>) -> Self {
         Self {
@@ -156,21 +164,46 @@ impl Icon {
         }
     }
 
-    /// Sets the MIME type
+    /// Sets the MIME type of the image, for a client that cannot tell it from `src`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Icon;
+    ///
+    /// let icon = Icon::new("https://example.com/logo").with_mime("image/png");
+    /// assert_eq!(icon.mime.as_deref(), Some("image/png"));
+    /// ```
     #[inline]
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         self.mime = Some(mime.into());
         self
     }
 
-    /// Sets the icon sizes
+    /// Sets the sizes the image is available in, replacing any set before.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Icon, IconSize};
+    ///
+    /// let icon = Icon::new("https://example.com/logo.png")
+    ///     .with_sizes([IconSize::new(48, 48), IconSize::new(96, 96)]);
+    /// assert_eq!(icon.sizes.map(|sizes| sizes.len()), Some(2));
+    /// ```
     #[inline]
     pub fn with_sizes(mut self, sizes: impl IntoIterator<Item = IconSize>) -> Self {
         self.sizes = Some(sizes.into_iter().collect());
         self
     }
 
-    /// Sets the icon theme
+    /// Sets the background the icon is designed for.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Icon, IconTheme};
+    ///
+    /// let icon = Icon::new("https://example.com/logo-dark.png").with_theme(IconTheme::Dark);
+    /// assert!(icon.theme.is_some());
+    /// ```
     #[inline]
     pub fn with_theme(mut self, theme: IconTheme) -> Self {
         self.theme = Some(theme);

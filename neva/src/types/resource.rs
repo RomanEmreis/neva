@@ -33,7 +33,7 @@ pub(crate) mod route;
 pub(crate) mod template;
 mod uri;
 
-/// List of commands for Resources
+/// The JSON-RPC method names of resources.
 pub mod commands {
     /// Command name that returns a list of resources available on MCP server
     pub const LIST: &str = "resources/list";
@@ -294,7 +294,7 @@ impl RequestParams for UnsubscribeRequestParams {}
 
 #[cfg(feature = "server")]
 impl ListResourcesResult {
-    /// Creates a new [`ListResourcesResult`]
+    /// Creates an empty list of resources with no next page.
     #[inline]
     pub fn new() -> Self {
         Default::default()
@@ -365,7 +365,15 @@ impl ReadResourceRequestParams {
 
 #[cfg(feature = "server")]
 impl Resource {
-    /// Creates a new [`Resource`]
+    /// Creates a resource at `uri` named `name`, with nothing else set.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Resource;
+    ///
+    /// let resource = Resource::new("file:///readme.md", "readme");
+    /// assert_eq!(resource.name, "readme");
+    /// ```
     #[inline]
     pub fn new<U: Into<Uri>, S: Into<String>>(uri: U, name: S) -> Self {
         Self {
@@ -381,31 +389,77 @@ impl Resource {
         }
     }
 
-    /// Sets a name for a resource
+    /// Sets the resource's name, its identifier for a program.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Resource;
+    ///
+    /// let resource = Resource::new("file:///readme.md", "readme").with_name("README");
+    /// assert_eq!(resource.name, "README");
+    /// ```
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
         self
     }
 
-    /// Sets a description for a resource
+    /// Sets a description of the resource, which a model may read.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Resource;
+    ///
+    /// let resource = Resource::new("file:///readme.md", "readme")
+    ///     .with_descr("How to build and run the project.");
+    /// assert!(resource.descr.is_some());
+    /// ```
     pub fn with_descr(mut self, description: impl Into<String>) -> Self {
         self.descr = Some(description.into());
         self
     }
 
-    /// Sets a MIME type for a resource
+    /// Sets the MIME type of the resource's contents.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Resource;
+    ///
+    /// let resource = Resource::new("file:///readme.md", "readme").with_mime("text/markdown");
+    /// assert_eq!(resource.mime.as_deref(), Some("text/markdown"));
+    /// ```
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         self.mime = Some(mime.into());
         self
     }
 
-    /// Sets a resource size
+    /// Sets the size of the resource's contents in bytes, which a client may show or use to
+    /// estimate its context window use.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Resource;
+    ///
+    /// let resource = Resource::new("file:///readme.md", "readme").with_size(2048);
+    /// assert_eq!(resource.size, Some(2048));
+    /// ```
     pub fn with_size(mut self, size: usize) -> Self {
         self.size = Some(size);
         self
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the resource, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Resource, Role};
+    ///
+    /// let resource = Resource::new("file:///readme.md", "readme")
+    ///     .with_annotations(|a| a.with_audience(Role::User).with_priority(0.8));
+    /// assert!(resource.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(mut self, config: F) -> Self
     where
         F: FnOnce(Annotations) -> Annotations,
@@ -414,13 +468,30 @@ impl Resource {
         self
     }
 
-    /// Sets a title for a resource
+    /// Sets a human-readable title, which a client shows in place of the name.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Resource;
+    ///
+    /// let resource = Resource::new("file:///readme.md", "readme").with_title("Project README");
+    /// assert_eq!(resource.title.as_deref(), Some("Project README"));
+    /// ```
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets the [`Resource`] icons
+    /// Sets the icons a client may show for the resource, replacing any set before.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Icon, Resource};
+    ///
+    /// let mut resource = Resource::new("file:///readme.md", "readme");
+    /// resource.with_icons([Icon::new("https://example.com/doc.png")]);
+    /// assert_eq!(resource.icons.map(|icons| icons.len()), Some(1));
+    /// ```
     pub fn with_icons(&mut self, icons: impl IntoIterator<Item = Icon>) -> &mut Self {
         self.icons = Some(icons.into_iter().collect());
         self

@@ -464,50 +464,72 @@ impl TryFrom<Content> for ToolResult {
 }
 
 impl Content {
-    /// Creates a text [`Content`]
+    /// Creates text content.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Content;
+    ///
+    /// let content = Content::text("Hello");
+    /// assert_eq!(content.as_text().map(|t| t.text.as_str()), Some("Hello"));
+    /// ```
     #[inline]
     pub fn text(text: impl Into<String>) -> Self {
         Self::Text(TextContent::new(text))
     }
 
-    /// Creates a JSON [`Content`]
+    /// Creates text content holding `json` serialized as JSON.
+    ///
+    /// # Panics
+    /// if `json` cannot be serialized to JSON, such as a map with non-string keys.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Content;
+    ///
+    /// let content = Content::json(serde_json::json!({ "temperature": 21.5 }));
+    /// let value: serde_json::Value = content.as_json().unwrap();
+    /// assert_eq!(value["temperature"], 21.5);
+    /// ```
     #[inline]
     pub fn json<T: Serialize>(json: T) -> Self {
         let json = serde_json::to_value(json).unwrap();
         Self::from(json)
     }
 
-    /// Creates an image [`Content`]
+    /// Creates image content from `data`, with the MIME type `image/jpg`.
     #[inline]
     pub fn image(data: impl Into<Bytes>) -> Self {
         Self::Image(ImageContent::new(data))
     }
 
-    /// Creates an audio [`Content`]
+    /// Creates audio content from `data`, with the MIME type `audio/wav`.
     #[inline]
     pub fn audio(data: impl Into<Bytes>) -> Self {
         Self::Audio(AudioContent::new(data))
     }
 
-    /// Creates an embedded resource [`Content`]
+    /// Creates content embedding the contents of a resource.
     #[inline]
     pub fn resource(resource: impl Into<ResourceContents>) -> Self {
         Self::Resource(EmbeddedResource::new(resource))
     }
 
-    /// Creates a resource link [`Content`]
+    /// Creates content linking to a resource, which the client may read with
+    /// `resources/read`.
     #[inline]
     pub fn link(resource: impl Into<Resource>) -> Self {
         resource.into().into()
     }
 
-    /// Creates a tool result [`Content`]
+    /// Creates content carrying the result `resp` of the tool call `id`, for a sampling
+    /// conversation.
     #[inline]
     pub fn tool_result(id: String, resp: CallToolResponse) -> Self {
         Self::ToolResult(ToolResult::new(id, resp))
     }
 
-    /// Creates a tool use [`Content`]
+    /// Creates content asking to call the tool `name` with `args`, for a sampling conversation.
     #[inline]
     pub fn tool_use<N, Args>(name: N, args: Args) -> Self
     where
@@ -517,7 +539,7 @@ impl Content {
         Self::ToolUse(ToolUse::new(name, args))
     }
 
-    /// Creates an empty [`Content`]
+    /// Creates content with nothing in it.
     #[inline]
     pub fn empty() -> Self {
         Self::Empty(EmptyContent)
@@ -547,7 +569,8 @@ impl Content {
         }
     }
 
-    /// Returns the content as a deserialized struct
+    /// Returns text content parsed as JSON into `T`, and `None` for any other kind or text
+    /// that does not parse.
     #[inline]
     pub fn as_json<T: DeserializeOwned>(&self) -> Option<T> {
         match self {
@@ -612,7 +635,7 @@ impl Content {
 }
 
 impl TextContent {
-    /// Creates a new [`TextContent`]
+    /// Creates text content holding `text`.
     #[inline]
     pub fn new(text: impl Into<String>) -> Self {
         Self {
@@ -622,7 +645,19 @@ impl TextContent {
         }
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the content, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Role, TextContent};
+    ///
+    /// let content = TextContent::new("For the model only.")
+    ///     .with_annotations(|a| a.with_audience(Role::Assistant));
+    /// assert!(content.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(mut self, config: F) -> Self
     where
         F: FnOnce(Annotations) -> Annotations,
@@ -633,7 +668,7 @@ impl TextContent {
 }
 
 impl AudioContent {
-    /// Creates a new [`AudioContent`]
+    /// Creates audio content from `data`, with the MIME type `audio/wav`.
     #[inline]
     pub fn new(data: impl Into<Bytes>) -> Self {
         Self {
@@ -644,13 +679,35 @@ impl AudioContent {
         }
     }
 
-    /// Sets a mime type for the audio content
+    /// Sets the MIME type of the audio.
+    ///
+    /// Default: `audio/wav`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::AudioContent;
+    ///
+    /// let content = AudioContent::new(vec![0u8; 16]).with_mime("audio/mpeg");
+    /// assert_eq!(content.mime, "audio/mpeg");
+    /// ```
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         self.mime = mime.into();
         self
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the content, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::AudioContent;
+    ///
+    /// let content = AudioContent::new(vec![0u8; 16])
+    ///     .with_annotations(|a| a.with_priority(0.5));
+    /// assert!(content.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(mut self, config: F) -> Self
     where
         F: FnOnce(Annotations) -> Annotations,
@@ -659,12 +716,12 @@ impl AudioContent {
         self
     }
 
-    /// Returns audio data as a slice of bytes
+    /// Returns the audio data.
     pub fn as_slice(&self) -> &[u8] {
         &self.data
     }
 
-    /// Turns this [`AudioContent`] into a chunked stream of bytes
+    /// Turns the audio data into a stream of chunks.
     pub fn into_stream(self) -> impl futures_util::Stream<Item = Bytes> {
         futures_util::stream::unfold(self.data, |mut remaining_data| async move {
             if remaining_data.is_empty() {
@@ -678,7 +735,7 @@ impl AudioContent {
 }
 
 impl ImageContent {
-    /// Creates a new [`ImageContent`]
+    /// Creates image content from `data`, with the MIME type `image/jpg`.
     #[inline]
     pub fn new(data: impl Into<Bytes>) -> Self {
         Self {
@@ -689,13 +746,35 @@ impl ImageContent {
         }
     }
 
-    /// Sets a mime type for the image content
+    /// Sets the MIME type of the image.
+    ///
+    /// Default: `image/jpg`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ImageContent;
+    ///
+    /// let content = ImageContent::new(vec![0x89, 0x50, 0x4e, 0x47]).with_mime("image/png");
+    /// assert_eq!(content.mime, "image/png");
+    /// ```
     pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
         self.mime = mime.into();
         self
     }
 
-    /// Sets annotations for the client
+    /// Sets the annotations that tell the client how to use or show the content, configured
+    /// by `config`.
+    ///
+    /// `config` takes empty annotations and returns them changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{ImageContent, Role};
+    ///
+    /// let content = ImageContent::new(vec![0x89, 0x50, 0x4e, 0x47])
+    ///     .with_annotations(|a| a.with_audience(Role::User));
+    /// assert!(content.annotations.is_some());
+    /// ```
     pub fn with_annotations<F>(mut self, config: F) -> Self
     where
         F: FnOnce(Annotations) -> Annotations,
@@ -704,12 +783,12 @@ impl ImageContent {
         self
     }
 
-    /// Returns audio data as a slice of bytes
+    /// Returns the image data.
     pub fn as_slice(&self) -> &[u8] {
         &self.data
     }
 
-    /// Turns this [`ImageContent`] into a chunked stream of bytes
+    /// Turns the image data into a stream of chunks.
     pub fn into_stream(self) -> impl futures_util::Stream<Item = Bytes> {
         futures_util::stream::unfold(self.data, |mut remaining_data| async move {
             if remaining_data.is_empty() {
@@ -723,12 +802,21 @@ impl ImageContent {
 }
 
 impl ResourceLink {
-    /// Creates a new [`ResourceLink`] content
+    /// Creates a link to `resource`.
     pub fn new(resource: impl Into<Resource>) -> Self {
         Self::from(resource.into())
     }
 
-    /// Sets the [`ResourceLink`] icons
+    /// Sets the icons a client may show for the link, replacing any set before.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Icon, ResourceLink, Uri};
+    ///
+    /// let link = ResourceLink::new(Uri::from("file:///readme.md"))
+    ///     .with_icons([Icon::new("https://example.com/doc.png")]);
+    /// assert_eq!(link.icons.map(|icons| icons.len()), Some(1));
+    /// ```
     pub fn with_icons(mut self, icons: impl IntoIterator<Item = Icon>) -> Self {
         self.icons = Some(icons.into_iter().collect());
         self
@@ -736,7 +824,7 @@ impl ResourceLink {
 }
 
 impl EmbeddedResource {
-    /// Creates a new [`EmbeddedResource`] content
+    /// Creates content embedding `resource`.
     #[inline]
     pub fn new(resource: impl Into<ResourceContents>) -> Self {
         Self {
@@ -748,7 +836,7 @@ impl EmbeddedResource {
 }
 
 impl ToolUse {
-    /// Creates a new [`ToolUse`] content
+    /// Creates a request to call the tool `name` with `args`, under a new id.
     #[inline]
     pub fn new<N, Args>(name: N, args: Args) -> Self
     where
@@ -765,7 +853,7 @@ impl ToolUse {
 }
 
 impl ToolResult {
-    /// Creates a new [`ToolResult`] content
+    /// Creates the result `resp` of the tool call `id`.
     #[inline]
     pub fn new(id: String, resp: CallToolResponse) -> Self {
         Self {
@@ -777,7 +865,7 @@ impl ToolResult {
         }
     }
 
-    /// Creates the [`ToolResult`] with error
+    /// Creates the result of the tool call `id` that failed with `error`, its message as text.
     #[inline]
     pub fn error(id: String, error: Error) -> Self {
         Self {

@@ -461,8 +461,18 @@ impl OAuthClientConfig {
         self.with_jwt_bearer(assertion)
     }
 
-    /// Sets the scopes to request. Defaults to the resource's advertised
-    /// `scopes_supported`.
+    /// Sets the scopes the client asks the authorization server for.
+    ///
+    /// Default: the `scopes_supported` the resource advertises.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth(|oauth| oauth.with_scopes(["mcp:tools", "mcp:resources"]))));
+    /// ```
     pub fn with_scopes<I, S>(mut self, scopes: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -550,23 +560,60 @@ impl OAuthClientConfig {
         self
     }
 
-    /// Controls whether plain `http://` discovery/token endpoints are
-    /// rejected. Enabled by default; disable only against a local
-    /// development issuer.
+    /// Sets whether discovery and token endpoints must be `https`; `false` accepts plain
+    /// `http`.
+    ///
+    /// Default: `true`. With it on, an `http` endpoint fails the authorization.
+    ///
+    /// # Security
+    /// Over plain `http` the tokens and the authorization code travel unencrypted. Turn it off
+    /// only against a local development issuer.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth(|oauth| oauth.require_https(false))));
+    /// ```
     pub fn require_https(mut self, required: bool) -> Self {
         self.require_https = required;
         self
     }
 
-    /// Replaces the in-process token store with a custom
-    /// [`TokenStore`] (encrypted file, OS keychain, ...).
+    /// Sets where the client keeps the tokens it obtains, in place of the default in-memory
+    /// store.
+    ///
+    /// A store that persists, such as an encrypted file or the OS keychain, spares the user an
+    /// authorization on every start.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    /// use neva::auth::oauth::InMemoryTokenStore;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth(|oauth| oauth.with_token_store(InMemoryTokenStore::default()))));
+    /// ```
     pub fn with_token_store(mut self, store: impl TokenStore + 'static) -> Self {
         self.store = Arc::new(store);
         self
     }
 
-    /// Replaces the interactive step with a custom
-    /// [`AuthorizationHandler`].
+    /// Sets how the user is taken through authorization, in place of the default
+    /// [`LoopbackHandler`](super::LoopbackHandler).
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    /// use neva::auth::oauth::LoopbackHandler;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth(|oauth| oauth.with_handler(LoopbackHandler::new().with_port(8765)))));
+    /// ```
     pub fn with_handler(mut self, handler: impl AuthorizationHandler) -> Self {
         self.handler = Arc::new(handler);
         self

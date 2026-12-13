@@ -28,8 +28,8 @@ const DEFAULT_REQUEST_TIMEOUT: u64 = 10; // 10 seconds
 #[cfg(not(feature = "legacy-spec"))]
 const DEFAULT_MAX_MRTR_ROUNDS: usize = 8;
 
-/// W3C Trace Context payload supplied by [`TraceContextProvider`] and
-/// injected into the outbound request's `_meta`.
+/// The W3C Trace Context a [`TraceContextProvider`] returns, injected into an outbound
+/// request's `_meta`.
 #[cfg(not(feature = "legacy-spec"))]
 #[derive(Debug, Clone)]
 pub struct TraceContext {
@@ -42,14 +42,27 @@ pub struct TraceContext {
     pub baggage: Option<String>,
 }
 
-/// User-supplied callback that returns the current W3C Trace Context.
+/// A callback returning the current W3C Trace Context, set with
+/// [`McpOptions::with_trace_context_provider`].
 ///
-/// Invoked once per outbound request (before serialization). Return
-/// `None` to omit trace headers from this request.
+/// It is called once per outbound request; `None` sends that request without one.
 #[cfg(not(feature = "legacy-spec"))]
 pub type TraceContextProvider = Arc<dyn Fn() -> Option<TraceContext> + Send + Sync>;
 
-/// Represents MCP client configuration options
+/// The client's configuration: transport, name and version, capabilities and timeouts.
+///
+/// Configured through [`Client::with_options`](crate::Client::with_options), which hands the
+/// options to a closure and keeps what it returns.
+///
+/// # Example
+/// ```no_run
+/// use neva::Client;
+///
+/// let client = Client::new()
+///     .with_options(|opt| opt
+///         .with_stdio("npx", ["-y", "@modelcontextprotocol/server-everything"])
+///         .with_name("my-client"));
+/// ```
 pub struct McpOptions {
     /// Information of current client's implementation
     pub(crate) implementation: Implementation,
@@ -184,7 +197,19 @@ impl Default for McpOptions {
 }
 
 impl McpOptions {
-    /// Sets stdio as a transport protocol
+    /// Sets the transport to stdio: the client spawns `command` with `args` and talks to it
+    /// over the child's stdin and stdout.
+    ///
+    /// It replaces a transport set earlier. The process is spawned by
+    /// [`Client::connect`](crate::Client::connect), which fails if it cannot be.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_stdio("cargo", ["run", "-p", "server"]));
+    /// ```
     pub fn with_stdio<T>(mut self, command: &'static str, args: T) -> Self
     where
         T: IntoIterator<Item = &'static str>,
@@ -203,7 +228,20 @@ impl McpOptions {
         self
     }
 
-    /// Sets Streamable HTTP as a transport protocol
+    /// Sets the transport to Streamable HTTP, configured by `config`.
+    ///
+    /// `config` takes a client with the defaults - `127.0.0.1:3000`, endpoint `/mcp` - and
+    /// returns it changed. It replaces a transport set earlier.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .bind("127.0.0.1:8080")
+    ///         .with_endpoint("/api/mcp")));
+    /// ```
     #[cfg(feature = "http-client")]
     pub fn with_http<F: FnOnce(HttpClient) -> HttpClient>(mut self, config: F) -> Self {
         self.proto = Some(TransportProto::HttpClient(Box::new(config(
@@ -212,43 +250,84 @@ impl McpOptions {
         self
     }
 
-    /// Sets Streamable HTTP as a transport protocol with default configuration
+    /// Sets the transport to Streamable HTTP, with the defaults.
     ///
-    /// Default:
-    /// * __IP__: 127.0.0.1
-    /// * __PORT__: 3000
-    /// * __ENDPOINT__: /mcp
+    /// The defaults are:
+    /// - address: `127.0.0.1:3000`
+    /// - endpoint: `/mcp`
+    ///
+    /// It replaces a transport set earlier.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_default_http());
+    /// ```
     #[cfg(feature = "http-client")]
     pub fn with_default_http(self) -> Self {
         self.with_http(|http| http)
     }
 
-    /// Specifies MCP client name
+    /// Sets the client's name, which the server sees in `clientInfo`.
+    ///
+    /// Default: `neva`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_name("my-client"));
+    /// # let _ = client;
+    /// ```
     pub fn with_name(mut self, name: &str) -> Self {
         self.implementation.name = name.into();
         self
     }
 
-    /// Specifies MCP client version
+    /// Sets the client's version, which the server sees in `clientInfo`.
+    ///
+    /// Default: the version of neva itself.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_version(env!("CARGO_PKG_VERSION")));
+    /// # let _ = client;
+    /// ```
     pub fn with_version(mut self, ver: &str) -> Self {
         self.implementation.version = ver.into();
         self
     }
 
-    /// Specifies Model Context Protocol version
+    /// Sets the MCP version the client offers in the `initialize` handshake.
     ///
-    /// Default: last available protocol version
+    /// Default: the latest legacy protocol version.
     ///
-    /// Under MCP 2026-07-28 the 2026-07-28 version itself is fixed -- the
-    /// value set here only selects which **legacy** version the
-    /// dual-mode fallback negotiates when a server rejects
-    /// `server/discover` (default: the newest legacy version).
+    /// The default build always speaks MCP 2026-07-28 first; the version set here is what it
+    /// falls back to for a server that rejects `server/discover`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_mcp_version("2025-06-18"));
+    /// # let _ = client;
+    /// ```
     pub fn with_mcp_version(mut self, ver: &'static str) -> Self {
         self.protocol_ver = Some(ver);
         self
     }
 
-    /// Configures Roots capability
+    /// Declares the roots capability, configured by `config`.
+    ///
+    /// `config` takes the capability with every flag off and returns it changed. The roots
+    /// themselves are added with [`add_root`](Self::add_root).
     #[deprecated(
         note = "Roots are deprecated in MCP 2026-07-28: the capability-driven `roots/list` request is gone and the ability is re-homed onto MRTR -- see `Context::list_roots`. Under MCP 2026-07-28 this configures what the client answers MRTR `roots/list` input requests with."
     )]
@@ -260,7 +339,11 @@ impl McpOptions {
         self
     }
 
-    /// Configures Sampling capability
+    /// Declares the sampling capability, configured by `config`.
+    ///
+    /// `config` takes the capability with every flag off and returns it changed. The requests
+    /// are answered by the handler set with
+    /// [`Client::map_sampling`](crate::Client::map_sampling).
     #[deprecated(
         note = "Sampling is deprecated in MCP 2026-07-28: the capability-driven `sampling/createMessage` request is gone and the ability is re-homed onto MRTR -- see `Context::sample`."
     )]
@@ -272,7 +355,20 @@ impl McpOptions {
         self
     }
 
-    /// Configures Elicitation capability
+    /// Declares the elicitation capability, configured by `config`.
+    ///
+    /// `config` takes the capability with no mode declared and returns it changed. The
+    /// requests are answered by the handler set with
+    /// [`Client::map_elicitation`](crate::Client::map_elicitation).
+    ///
+    /// # Example
+    /// ```
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_elicitation(|e| e.with_form()));
+    /// # let _ = client;
+    /// ```
     pub fn with_elicitation<T>(mut self, config: T) -> Self
     where
         T: FnOnce(ElicitationCapability) -> ElicitationCapability,
@@ -281,7 +377,18 @@ impl McpOptions {
         self
     }
 
-    /// Configures tasks capability
+    /// Declares the tasks capability, configured by `config`.
+    ///
+    /// `config` takes the capability with nothing declared and returns it changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_tasks(|tasks| tasks.with_all()));
+    /// # let _ = client;
+    /// ```
     #[cfg(feature = "tasks")]
     #[cfg(feature = "legacy-spec")]
     pub fn with_tasks<T>(mut self, config: T) -> Self
@@ -306,8 +413,6 @@ impl McpOptions {
     /// let client = Client::new().with_options(|opt| opt.with_tasks());
     /// # let _ = client;
     /// ```
-    ///
-    /// Requires the `tasks` feature.
     #[cfg(feature = "tasks")]
     #[cfg(not(feature = "legacy-spec"))]
     pub fn with_tasks(mut self) -> Self {
@@ -324,10 +429,8 @@ impl McpOptions {
     /// by the specification: a client that names none has not declared support.
     ///
     /// Declaring it is a promise about *rendering*, so make it only if
-    /// something on this side actually shows the HTML. A neva client is not a
-    /// browser -- the `ui/*` traffic runs between a host and its iframe -- so
-    /// this is for a client embedding a webview, and for reading the tool
-    /// metadata with [`Tool::ui`](crate::types::Tool::ui).
+    /// something on this side actually shows the HTML, such as a client
+    /// embedding a webview.
     ///
     /// # Where it is sent
     ///
@@ -383,9 +486,21 @@ impl McpOptions {
         self
     }
 
-    /// Specifies request timeout
+    /// Sets how long the client waits for the server to answer a request.
     ///
-    /// Default: 10 seconds
+    /// A request left unanswered that long fails with a timeout error.
+    ///
+    /// Default: 10 seconds.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::Client;
+    /// use std::time::Duration;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_timeout(Duration::from_secs(30)));
+    /// # let _ = client;
+    /// ```
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -393,7 +508,9 @@ impl McpOptions {
 
     /// Sets the maximum number of MRTR re-issue rounds the client drives for a
     /// single request (and per request across a batch) before giving up with an
-    /// error. Guards against a server that keeps requesting input without ever
+    /// error.
+    ///
+    /// It guards against a server that keeps requesting input without ever
     /// converging.
     ///
     /// This counts *re-issues* only -- the initial send is always made on top of
@@ -444,11 +561,26 @@ impl McpOptions {
         self
     }
 
-    /// Installs a W3C Trace Context provider. Called before each outbound
-    /// request; the returned [`TraceContext`] is injected into `_meta`. A
-    /// request that already carries a `traceparent`, set through
+    /// Sets the W3C Trace Context provider, called before each outbound request.
+    ///
+    /// The [`TraceContext`] it returns is injected into the request's `_meta`; `None` sends the
+    /// request without one. A request that already carries a `traceparent`, set through
     /// [`CallToolRequestParams::with_meta`](crate::types::CallToolRequestParams::with_meta)
     /// say, keeps its own.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::Client;
+    /// use neva::client::options::TraceContext;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_trace_context_provider(|| Some(TraceContext {
+    ///         traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".into(),
+    ///         tracestate: None,
+    ///         baggage: None,
+    ///     })));
+    /// # let _ = client;
+    /// ```
     #[cfg(not(feature = "legacy-spec"))]
     pub fn with_trace_context_provider<F>(mut self, f: F) -> Self
     where

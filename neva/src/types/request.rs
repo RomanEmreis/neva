@@ -194,7 +194,8 @@ impl From<Request> for Message {
 }
 
 impl RequestParamsMeta {
-    /// Creates a new [`RequestParamsMeta`] with [`ProgressToken`] for a specific [`RequestId`]
+    /// Creates request metadata asking for progress notifications, with the request `id` as
+    /// the progress token.
     pub fn new(id: &RequestId) -> Self {
         Self {
             progress_token: Some(ProgressToken::from(id)),
@@ -208,7 +209,7 @@ impl RequestParamsMeta {
 const CLIENT_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 
 impl Request {
-    /// Creates a new [`Request`]
+    /// Creates a JSON-RPC request `id` for `method` with `params`.
     pub fn new<T: Serialize>(
         id: Option<RequestId>,
         method: impl Into<String>,
