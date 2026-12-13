@@ -134,13 +134,29 @@ pub(crate) struct ServerRuntime {
     depth: usize,
 }
 
-/// Represents MCP Request Context
+/// The request a handler is serving and the server it runs on.
+///
+/// A handler takes it as an argument. Through it the handler reaches the server's tools,
+/// prompts and resources ([`tools`](Self::tools), [`resources`](Self::resources),
+/// [`prompts`](Self::prompts)), asks the client for input ([`elicit`](Self::elicit)), reads the
+/// caller's identity ([`claims`](Self::claims)) and resolves services.
+///
+/// # Example
+/// ```no_run
+/// use neva::{App, Context};
+///
+/// let mut app = App::new();
+///
+/// app.map_tool("tool_count", |ctx: Context| async move {
+///     ctx.tools().list().await.len().to_string()
+/// });
+/// ```
 #[derive(Clone)]
 pub struct Context {
-    /// Represents current session id
+    /// The session the request belongs to, if the transport has one.
     pub session_id: Option<uuid::Uuid>,
 
-    /// Represents HTTP headers of the current request
+    /// The HTTP headers of the current request.
     #[cfg(feature = "http-server")]
     pub headers: HeaderMap,
 
@@ -395,7 +411,7 @@ impl Context {
     ///
     /// # Example
     /// ```no_run
-    /// # #[cfg(feature = "serve-macros")] {
+    /// # #[cfg(feature = "server-macros")] {
     /// use neva::{
     ///     Context,
     ///     error::Error,
@@ -405,8 +421,9 @@ impl Context {
     ///
     /// #[tool]
     /// async fn generate_poem(ctx: Context, _topic: String) -> Result<String, Error> {
-    ///     let params = ElicitRequestParams::new("What is the poem mood you'd like?")
-    ///         .with_required("mood", "string");
+    ///     let params = ElicitRequestParams::form("What is the poem mood you'd like?")
+    ///         .with_required("mood", "string")
+    ///         .into();
     ///     let result = ctx.elicit(params).await?;
     ///     Ok(format!("{:?}", result.content))
     /// }
@@ -466,7 +483,7 @@ impl Context {
             .await
     }
 
-    /// Notifies the client that the elicitation with the `id` has been completed
+    /// Tells the client that the URL elicitation `id` has been completed.
     ///
     /// Removed in MCP 2026-07-28; available only under `legacy-spec`.
     #[cfg(feature = "legacy-spec")]
@@ -479,12 +496,13 @@ impl Context {
             .await
     }
 
-    /// Sends notification that a task with `id` was changed.
+    /// Tells the client that the task `id` changed.
     ///
-    /// The payload is the same `DetailedTask` `tasks/get` answers with, since
-    /// `notifications/tasks` is what saves a subscribed client from polling:
-    /// a bare status would send it back to `tasks/get` for the
-    /// `inputRequests` / `result` / `error` the notification is meant to carry.
+    /// The notification carries the same `DetailedTask` that `tasks/get` answers with,
+    /// including its `inputRequests`, `result` or `error`.
+    ///
+    /// # Errors
+    /// if no task `id` exists.
     #[cfg(all(feature = "tasks", not(feature = "legacy-spec")))]
     pub async fn task_changed(&self, id: &str) -> Result<(), Error> {
         let task = self.options.tasks.get_state(id)?;
@@ -493,7 +511,10 @@ impl Context {
             .await
     }
 
-    /// Sends notification that a task with `id` was changed.
+    /// Tells the client that the status of the task `id` changed.
+    ///
+    /// # Errors
+    /// if no task `id` exists.
     #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
     pub async fn task_changed(&self, id: &str) -> Result<(), Error> {
         let task = self.options.tasks.get_status(id)?;
@@ -502,7 +523,10 @@ impl Context {
             .await
     }
 
-    /// Applies earlier defined scopes to the current context.
+    /// Sets the DI scope that [`resolve`](Self::resolve) and
+    /// [`resolve_shared`](Self::resolve_shared) take services from.
+    ///
+    /// The server sets one for every request it dispatches.
     #[inline]
     #[cfg(feature = "di")]
     pub fn with_scope(mut self, scope: Container) -> Self {
@@ -510,9 +534,30 @@ impl Context {
         self
     }
 
-    /// Resolves a service and returns a cloned instance.
-    /// `T` must implement `Clone` otherwise
-    /// use resolve_shared method that returns a shared pointer.
+    /// Returns a clone of the service `T` registered on the [`App`](crate::App).
+    ///
+    /// A `T` that is not `Clone` is taken with [`resolve_shared`](Self::resolve_shared).
+    ///
+    /// # Errors
+    /// if `T` is not registered or cannot be built, or the context has no DI scope.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, Context, error::Error};
+    ///
+    /// #[derive(Clone)]
+    /// struct Config {
+    ///     units: &'static str,
+    /// }
+    ///
+    /// let mut app = App::new()
+    ///     .add_singleton(Config { units: "metric" });
+    ///
+    /// app.map_tool("units", |ctx: Context| async move {
+    ///     let config: Config = ctx.resolve()?;
+    ///     Ok::<_, Error>(config.units)
+    /// });
+    /// ```
     #[inline]
     #[cfg(feature = "di")]
     pub fn resolve<T: Send + Sync + Clone + 'static>(&self) -> Result<T, Error> {
@@ -523,7 +568,30 @@ impl Context {
             .map_err(Into::into)
     }
 
-    /// Resolves a service and returns a shared pointer
+    /// Returns the service `T` registered on the [`App`](crate::App), shared through an
+    /// [`Arc`].
+    ///
+    /// # Errors
+    /// if `T` is not registered or cannot be built, or the context has no DI scope.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, Context, error::Error};
+    ///
+    /// struct Database;
+    ///
+    /// impl Database {
+    ///     fn count(&self) -> usize { 42 }
+    /// }
+    ///
+    /// let mut app = App::new()
+    ///     .add_singleton(Database);
+    ///
+    /// app.map_tool("count", |ctx: Context| async move {
+    ///     let db = ctx.resolve_shared::<Database>()?;
+    ///     Ok::<_, Error>(db.count().to_string())
+    /// });
+    /// ```
     #[inline]
     #[cfg(feature = "di")]
     pub fn resolve_shared<T: Send + Sync + 'static>(&self) -> Result<Arc<T>, Error> {

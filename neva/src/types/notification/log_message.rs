@@ -120,7 +120,7 @@ impl From<LogMessage> for Notification {
 impl RequestParams for SetLevelRequestParams {}
 
 impl LogMessage {
-    /// Creates a new [`LogMessage`]
+    /// Creates a log message at `level` from `logger`, carrying `data`.
     #[inline]
     pub fn new(
         level: LoggingLevel,

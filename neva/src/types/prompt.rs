@@ -36,7 +36,7 @@ pub use get_prompt_result::{GetPromptResult, PromptMessage};
 mod from_request;
 mod get_prompt_result;
 
-/// List of commands for Prompts
+/// The JSON-RPC method names of prompts.
 pub mod commands {
     /// Command name that returns a list of prompts the server has.
     pub const LIST: &str = "prompts/list";
@@ -231,7 +231,7 @@ impl From<Page<'_, Prompt>> for ListPromptsResult {
 
 #[cfg(feature = "server")]
 impl ListPromptsResult {
-    /// Create a new [`ListPromptsResult`]
+    /// Creates an empty list of prompts with no next page.
     #[inline]
     pub fn new() -> Self {
         Default::default()
@@ -410,7 +410,16 @@ where
 }
 
 impl GetPromptRequestParams {
-    /// Creates a new [`GetPromptRequestParams`] for the given tool name
+    /// Creates the params of a request for the prompt `name`, with no arguments.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::GetPromptRequestParams;
+    ///
+    /// let params = GetPromptRequestParams::new("analyze")
+    ///     .with_args([("lang", "rust")]);
+    /// assert_eq!(params.name, "analyze");
+    /// ```
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -419,7 +428,18 @@ impl GetPromptRequestParams {
         }
     }
 
-    /// Specifies tool arguments
+    /// Sets the arguments the prompt is rendered with, replacing any set before.
+    ///
+    /// Takes anything that converts into arguments: pairs of a name and a value, or a map.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::GetPromptRequestParams;
+    ///
+    /// let params = GetPromptRequestParams::new("analyze")
+    ///     .with_args([("lang", "rust"), ("style", "brief")]);
+    /// assert!(params.args.is_some());
+    /// ```
     pub fn with_args<Args: shared::IntoArgs>(mut self, args: Args) -> Self {
         self.args = args.into_args();
         self
@@ -449,9 +469,23 @@ impl Debug for Prompt {
 
 #[cfg(feature = "server")]
 impl Prompt {
-    /// Creates a new [`Prompt`]
+    /// Creates a prompt named `name` that `handler` renders.
     ///
-    /// The handler may be asynchronous or synchronous; see [`PromptHandler`].
+    /// The handler may be asynchronous or synchronous; see [`PromptHandler`]. Until
+    /// [`with_args`](Self::with_args) names them, its arguments are published and read as
+    /// `arg0`, `arg1`, and so on. [`App::map_prompt`](crate::App::map_prompt) creates one and
+    /// registers it.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Prompt, Role};
+    ///
+    /// let mut prompt = Prompt::new("analyze", |lang: String| async move {
+    ///     (format!("Analyze this {lang} code."), Role::User)
+    /// });
+    /// prompt.with_args(["lang"]);
+    /// assert_eq!(prompt.name, "analyze");
+    /// ```
     #[inline]
     pub fn new<F, R, Args, M>(name: impl Into<String>, handler: F) -> Self
     where
@@ -477,19 +511,43 @@ impl Prompt {
         }
     }
 
-    /// Sets a [`Prompt`] title
+    /// Sets a human-readable title, which a client shows in place of the name.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, types::Role};
+    ///
+    /// let mut app = App::new();
+    /// app.map_prompt("analyze", |lang: String| async move {
+    ///     (format!("Analyze this {lang} code."), Role::User)
+    /// })
+    /// .with_args(["lang"])
+    /// .with_title("Analyze code");
+    /// ```
     pub fn with_title(&mut self, title: impl Into<String>) -> &mut Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Sets a [`Prompt`] description
+    /// Sets a description of the prompt, which a client may show its user.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, types::Role};
+    ///
+    /// let mut app = App::new();
+    /// app.map_prompt("analyze", |lang: String| async move {
+    ///     (format!("Analyze this {lang} code."), Role::User)
+    /// })
+    /// .with_args(["lang"])
+    /// .with_description("Asks the model to review code in a language.");
+    /// ```
     pub fn with_description(&mut self, descr: impl Into<String>) -> &mut Self {
         self.descr = Some(descr.into());
         self
     }
 
-    /// Sets arguments for the [`Prompt`]
+    /// Names the prompt's arguments, in the order the handler takes them.
     ///
     /// The list is both what a peer sees in `prompts/list` and what the
     /// handler's arguments are extracted by: the *n*-th argument here names
@@ -570,13 +628,41 @@ impl Prompt {
         })
     }
 
-    /// Sets the [`Prompt`] icons
+    /// Sets the icons a client may show for the prompt, replacing any set before.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, types::{Icon, Role}};
+    ///
+    /// let mut app = App::new();
+    /// app.map_prompt("analyze", |lang: String| async move {
+    ///     (format!("Analyze this {lang} code."), Role::User)
+    /// })
+    /// .with_args(["lang"])
+    /// .with_icons([Icon::new("https://example.com/review.png")]);
+    /// ```
     pub fn with_icons(&mut self, icons: impl IntoIterator<Item = Icon>) -> &mut Self {
         self.icons = Some(icons.into_iter().collect());
         self
     }
 
-    /// Sets a list of roles that are allowed to get the prompt
+    /// Sets the roles allowed to get the prompt: a caller whose access token has any one of
+    /// them may.
+    ///
+    /// A caller with none of them is refused. Without roles, permissions or scopes the prompt
+    /// is open to every caller.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, types::Role};
+    ///
+    /// let mut app = App::new();
+    /// app.map_prompt("analyze", |lang: String| async move {
+    ///     (format!("Analyze this {lang} code."), Role::User)
+    /// })
+    /// .with_args(["lang"])
+    /// .with_roles(["reviewer"]);
+    /// ```
     #[cfg(feature = "http-server")]
     pub fn with_roles<T, I>(&mut self, roles: T) -> &mut Self
     where
@@ -587,7 +673,23 @@ impl Prompt {
         self
     }
 
-    /// Sets a list of permissions that are allowed to get the prompt
+    /// Sets the permissions allowed to get the prompt: a caller whose access token has any one
+    /// of them may.
+    ///
+    /// A caller with none of them is refused. Without roles, permissions or scopes the prompt
+    /// is open to every caller.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{App, types::Role};
+    ///
+    /// let mut app = App::new();
+    /// app.map_prompt("analyze", |lang: String| async move {
+    ///     (format!("Analyze this {lang} code."), Role::User)
+    /// })
+    /// .with_args(["lang"])
+    /// .with_permissions(["prompts:read"]);
+    /// ```
     #[cfg(feature = "http-server")]
     pub fn with_permissions<T, I>(&mut self, permissions: T) -> &mut Self
     where
@@ -658,7 +760,10 @@ pub struct PromptArguments;
 
 #[cfg(feature = "server")]
 impl PromptArguments {
-    /// Deserializes a [`Vec`] of [`PromptArgument`] from a JSON string
+    /// Parses a JSON array of prompt arguments.
+    ///
+    /// # Panics
+    /// if `json` is not a valid JSON array.
     #[inline]
     pub fn from_json_str(json: &str) -> Vec<Value> {
         serde_json::from_str(json).expect("PromptArgument: Incorrect JSON string provided")
@@ -699,7 +804,15 @@ impl PromptArgument {
         }
     }
 
-    /// Creates a new required [`PromptArgument`]
+    /// Creates a required argument `name`, described by `descr`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::prompt::PromptArgument;
+    ///
+    /// let arg = PromptArgument::required("lang", "The language of the code");
+    /// assert_eq!(arg.required, Some(true));
+    /// ```
     pub fn required<T: Into<String>>(name: T, descr: T) -> Self {
         Self {
             name: name.into(),
@@ -708,7 +821,15 @@ impl PromptArgument {
         }
     }
 
-    /// Creates a new required [`PromptArgument`]
+    /// Creates an optional argument `name`, described by `descr`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::prompt::PromptArgument;
+    ///
+    /// let arg = PromptArgument::optional("style", "How detailed the review should be");
+    /// assert_eq!(arg.required, Some(false));
+    /// ```
     pub fn optional<T: Into<String>>(name: T, descr: T) -> Self {
         Self {
             name: name.into(),

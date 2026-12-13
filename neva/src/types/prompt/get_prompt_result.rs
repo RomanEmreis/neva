@@ -119,7 +119,7 @@ where
 
 #[cfg(feature = "server")]
 impl PromptMessage {
-    /// Creates a new [`PromptMessage`]
+    /// Creates a message from `role` with empty content.
     #[inline]
     pub fn new(role: impl Into<Role>) -> Self {
         Self {
@@ -128,17 +128,33 @@ impl PromptMessage {
         }
     }
 
-    /// Creates a new [`PromptMessage`] with the user role
+    /// Creates a message from the user with empty content.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{PromptMessage, Role};
+    ///
+    /// let message = PromptMessage::user().with("Review this function.");
+    /// assert_eq!(message.role, Role::User);
+    /// ```
     pub fn user() -> Self {
         Self::new(Role::User)
     }
 
-    /// Creates a new [`PromptMessage`] with the assistant role
+    /// Creates a message from the assistant with empty content.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{PromptMessage, Role};
+    ///
+    /// let message = PromptMessage::assistant().with("Here is my review.");
+    /// assert_eq!(message.role, Role::Assistant);
+    /// ```
     pub fn assistant() -> Self {
         Self::new(Role::Assistant)
     }
 
-    /// Sets the content of [`PromptMessage`]
+    /// Sets the content of the message, replacing what it had.
     pub fn with<T: Into<Content>>(mut self, content: T) -> Self {
         self.content = content.into();
         self
@@ -147,7 +163,7 @@ impl PromptMessage {
 
 #[cfg(feature = "server")]
 impl GetPromptResult {
-    /// Creates a new [`GetPromptResult`]
+    /// Creates a result with no message and no description.
     #[inline]
     pub fn new() -> Self {
         Self {
@@ -156,19 +172,50 @@ impl GetPromptResult {
         }
     }
 
-    /// Sets the description of the result
+    /// Sets a description of the rendered prompt.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{GetPromptResult, PromptMessage};
+    ///
+    /// let result = GetPromptResult::new()
+    ///     .with_descr("A code review request")
+    ///     .with_message(PromptMessage::user().with("Review this function."));
+    /// assert!(result.descr.is_some());
+    /// ```
     pub fn with_descr<T: Into<String>>(mut self, descr: T) -> Self {
         self.descr = Some(descr.into());
         self
     }
 
-    /// Adds a message to the result
+    /// Adds `message` to the result, after the messages it has.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{GetPromptResult, PromptMessage};
+    ///
+    /// let result = GetPromptResult::new()
+    ///     .with_message(PromptMessage::user().with("Review this function."))
+    ///     .with_message(PromptMessage::assistant().with("Sure, paste it."));
+    /// assert_eq!(result.messages.len(), 2);
+    /// ```
     pub fn with_message<T: Into<PromptMessage>>(mut self, message: T) -> Self {
         self.messages.push(message.into());
         self
     }
 
-    /// Adds multiple messages to the result
+    /// Adds several messages to the result, after the messages it has.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{GetPromptResult, PromptMessage};
+    ///
+    /// let result = GetPromptResult::new().with_messages([
+    ///     PromptMessage::user().with("What is 2 + 2?"),
+    ///     PromptMessage::assistant().with("4"),
+    /// ]);
+    /// assert_eq!(result.messages.len(), 2);
+    /// ```
     pub fn with_messages<T, I>(mut self, messages: T) -> Self
     where
         T: IntoIterator<Item = I>,

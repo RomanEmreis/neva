@@ -67,22 +67,46 @@ use super::{
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// An engine whose framework speaks neva's neutral types, so adapting is the identity:
+///
+/// ```no_run
+/// use neva::error::Error;
+/// use neva::transport::http::{EventId, HttpContext, HttpEngine, HttpRequest, HttpResponse};
+/// use neva::types::Message;
+/// use tokio_util::sync::CancellationToken;
+///
 /// struct MyEngine;
 ///
 /// impl HttpEngine for MyEngine {
-///     type Request  = framework::Request;
-///     type Response = framework::Response;
-///     type SseEvent = framework::sse::Event;
+///     type Request = HttpRequest;
+///     type Response = HttpResponse;
+///     type SseEvent = String;
 ///
-///     async fn adapt_request(req: Self::Request) -> Result<HttpRequest, Error> { ... }
-///     fn adapt_response(resp: HttpResponse) -> Self::Response { ... }
+///     async fn adapt_request(req: Self::Request) -> Result<HttpRequest, Error> {
+///         Ok(req)
+///     }
 ///
-///     fn tracked_event(id: EventId, msg: &Message) -> Self::SseEvent { ... }
-///     fn ephemeral_event(msg: &Message) -> Self::SseEvent { ... }
+///     fn adapt_response(resp: HttpResponse) -> Self::Response {
+///         resp
+///     }
 ///
-///     async fn run(self, ctx: HttpContext, token: CancellationToken)
-///         -> Result<(), Error> { ... }
+///     fn tracked_event(id: EventId, msg: &Message) -> Self::SseEvent {
+///         let data = serde_json::to_string(msg).unwrap_or_default();
+///         format!("id: {id}\ndata: {data}\n\n")
+///     }
+///
+///     fn ephemeral_event(msg: &Message) -> Self::SseEvent {
+///         let data = serde_json::to_string(msg).unwrap_or_default();
+///         format!("data: {data}\n\n")
+///     }
+///
+///     async fn run(self, ctx: HttpContext, token: CancellationToken) -> Result<(), Error> {
+///         // Bind `ctx.addr()`, route `ctx.endpoint()` to the `handlers::dispatch_*`
+///         // helpers, and stop serving once `token` is cancelled.
+///         let _ = ctx;
+///         token.cancelled().await;
+///         Ok(())
+///     }
 /// }
 /// ```
 pub trait HttpEngine: Send + Sync + 'static {

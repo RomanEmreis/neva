@@ -53,7 +53,7 @@ impl From<ErrorDetails> for Error {
 }
 
 impl ErrorDetails {
-    /// Creates a new [`ErrorDetails`]
+    /// Creates an internal error with the message `err`.
     #[inline]
     pub fn new(err: impl Into<String>) -> Self {
         Self {

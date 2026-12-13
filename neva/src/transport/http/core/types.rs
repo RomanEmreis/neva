@@ -21,12 +21,15 @@ pub use crate::auth::{Claims, DefaultClaims};
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```
+/// use neva::transport::http::HttpRequest;
+///
 /// let req: HttpRequest = http::Request::builder()
 ///     .method("POST")
 ///     .uri("/mcp")
 ///     .body(bytes::Bytes::from_static(br#"{"jsonrpc":"2.0","method":"ping","id":1}"#))
 ///     .unwrap();
+/// assert_eq!(req.method(), http::Method::POST);
 /// ```
 pub type HttpRequest = http::Request<Bytes>;
 
@@ -34,11 +37,14 @@ pub type HttpRequest = http::Request<Bytes>;
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```
+/// use neva::transport::http::HttpResponse;
+///
 /// let resp: HttpResponse = http::Response::builder()
 ///     .status(202)
 ///     .body(bytes::Bytes::new())
 ///     .unwrap();
+/// assert_eq!(resp.status(), http::StatusCode::ACCEPTED);
 /// ```
 pub type HttpResponse = http::Response<Bytes>;
 
@@ -89,11 +95,12 @@ pub type SseResponse<S> = StreamResponse<S>;
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```
 /// use neva::transport::http::EventId;
 ///
-/// fn tracked_event(id: EventId, msg: &Message) -> SseMessage {
-///     SseMessage::new().id(id.to_string()).json(msg)
+/// // An engine writes it as the event's `id:` field.
+/// fn id_field(id: EventId) -> String {
+///     format!("id: {id}")
 /// }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,25 +116,33 @@ impl EventId {
         Self { stream, seq }
     }
 
-    /// The stream this event was delivered on.
+    /// Returns the stream this event was delivered on.
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// assert_eq!(id.stream(), 0);
+    /// ```
+    /// use neva::transport::http::EventId;
+    ///
+    /// fn resumes_stream(id: EventId, stream: u64) -> bool {
+    ///     id.stream() == stream
+    /// }
     /// ```
     #[inline]
     pub fn stream(&self) -> u64 {
         self.stream
     }
 
-    /// The event's position within its stream -- the cursor a resumption of
-    /// that stream picks up from.
+    /// Returns the event's position within its stream: the cursor a resumption of that stream
+    /// picks up from.
     ///
     /// # Example
     ///
-    /// ```rust,ignore
-    /// assert_eq!(id.seq(), 7);
+    /// ```
+    /// use neva::transport::http::EventId;
+    ///
+    /// fn is_after(id: EventId, cursor: u64) -> bool {
+    ///     id.seq() > cursor
+    /// }
     /// ```
     #[inline]
     pub fn seq(&self) -> u64 {

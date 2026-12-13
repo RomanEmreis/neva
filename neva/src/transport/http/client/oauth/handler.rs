@@ -213,29 +213,74 @@ impl Default for LoopbackHandler {
 }
 
 impl LoopbackHandler {
-    /// Creates a handler listening on an ephemeral loopback port.
+    /// Creates a handler that opens the system browser and listens for the redirect on a
+    /// loopback port the OS picks, for up to 5 minutes.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    /// use neva::auth::oauth::LoopbackHandler;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth(|oauth| oauth.with_handler(LoopbackHandler::new()))));
+    /// ```
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Pins the callback listener to a fixed port -- required when the
-    /// authorization server does not allow arbitrary loopback ports on
-    /// the registered redirect URI.
+    /// Sets the loopback port the redirect is received on, for an authorization server that
+    /// allows only the redirect URI registered with it.
+    ///
+    /// Default: a port the OS picks. A port already in use fails the authorization.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    /// use neva::auth::oauth::LoopbackHandler;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth(|oauth| oauth.with_handler(LoopbackHandler::new().with_port(8765)))));
+    /// ```
     pub fn with_port(mut self, port: u16) -> Self {
         self.port = port;
         self
     }
 
-    /// Disables launching the system browser; the authorization URL is
-    /// only logged. For environments that surface the URL elsewhere.
+    /// Stops the handler from opening the system browser; the authorization URL is only
+    /// logged, for an environment that shows it to the user some other way.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    /// use neva::auth::oauth::LoopbackHandler;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth(|oauth| oauth.with_handler(LoopbackHandler::new().without_browser()))));
+    /// ```
     pub fn without_browser(mut self) -> Self {
         self.open_browser = false;
         self
     }
 
-    /// Sets how long to wait for the user to complete authorization.
+    /// Sets how long the handler waits for the user to complete authorization; past that,
+    /// the authorization fails.
     ///
     /// Default: 5 minutes.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    /// use neva::auth::oauth::LoopbackHandler;
+    /// use std::time::Duration;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth(|oauth| oauth
+    ///             .with_handler(LoopbackHandler::new().with_timeout(Duration::from_secs(120))))));
+    /// ```
     pub fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
         self.timeout = timeout;
         self

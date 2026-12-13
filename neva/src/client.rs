@@ -52,7 +52,28 @@ pub use subscription::{Subscription, SubscriptionEnd};
 #[cfg(feature = "tasks")]
 pub use task::TaskBuilder;
 
-/// Represents an MCP client app
+/// An MCP client: it connects to a server and calls its tools, prompts and resources.
+///
+/// Built with [`Client::new`], configured with [`Client::with_options`], and connected with
+/// [`Client::connect`].
+///
+/// # Example
+/// ```no_run
+/// use neva::{Client, error::Error};
+///
+/// # #[tokio::main]
+/// # async fn main() -> Result<(), Error> {
+/// let mut client = Client::new()
+///     .with_options(|opt| opt.with_default_http());
+///
+/// client.connect().await?;
+///
+/// let tools = client.tools().list(None).await?;
+/// println!("{} tools", tools.tools.len());
+///
+/// client.disconnect().await
+/// # }
+/// ```
 pub struct Client {
     /// MCP client options.
     options: McpOptions,
@@ -202,7 +223,7 @@ impl Client {
         }
     }
 
-    /// Returns a [`TaskBuilder`] for constructing a task-augmented request.
+    /// Returns a [`TaskBuilder`] for a task-augmented tool call.
     #[cfg(feature = "tasks")]
     #[deprecated(since = "0.7.0", note = "use `client.tools().as_task()`")]
     #[inline]
@@ -210,7 +231,7 @@ impl Client {
         self.tools().as_task()
     }
 
-    /// Sends a batch of messages to the MCP server and awaits all responses.
+    /// Sends `items` to the server as one JSON-RPC batch and returns the responses.
     ///
     /// Items that are [`MessageEnvelope::Request`] each get a response slot in
     /// the returned `Vec`, in the same order they appear in `items`.
@@ -220,16 +241,40 @@ impl Client {
     /// All in-flight requests are awaited concurrently; a failure in one
     /// does not cancel the others.
     ///
-    /// The client numbers every request it sends, and these too: on the wire
-    /// each request carries an id this client generated, and each response
-    /// comes back carrying the id the caller gave its request. An id chosen by
-    /// the caller could repeat one still owed an answer -- a request given up
-    /// on, another batch in flight -- and the answer would then reach the wrong
-    /// waiter.
+    /// On the wire each request carries an id this client generated; each
+    /// response comes back carrying the id the caller gave its request, so ids
+    /// the caller chose may repeat.
     ///
     /// # Errors
-    /// Returns [`Error`] if the client is not connected, the batch is empty,
-    /// or any response channel is closed or times out.
+    /// if the client is not connected or the batch is empty, or if a response
+    /// does not arrive within the timeout set by
+    /// [`McpOptions::with_timeout`](crate::client::options::McpOptions::with_timeout).
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{Client, error::Error};
+    /// use neva::types::{MessageEnvelope, Request, RequestId};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), Error> {
+    /// let mut client = Client::new()
+    ///     .with_options(|opt| opt.with_default_http());
+    /// client.connect().await?;
+    ///
+    /// let list_tools = Request::new(Some(RequestId::Number(1)), "tools/list", None::<()>);
+    /// let list_prompts = Request::new(Some(RequestId::Number(2)), "prompts/list", None::<()>);
+    ///
+    /// let responses = client
+    ///     .call_batch(vec![
+    ///         MessageEnvelope::Request(list_tools),
+    ///         MessageEnvelope::Request(list_prompts),
+    ///     ])
+    ///     .await?;
+    /// assert_eq!(responses.len(), 2);
+    ///
+    /// client.disconnect().await
+    /// # }
+    /// ```
     pub async fn call_batch(&self, items: Vec<MessageEnvelope>) -> Result<Vec<Response>, Error> {
         let mut caller_ids = Vec::new();
         let items = items

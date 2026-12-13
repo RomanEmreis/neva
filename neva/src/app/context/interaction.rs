@@ -10,7 +10,12 @@
 use super::*;
 
 impl Context {
-    /// Requests a list of available roots from a client
+    /// Asks the client for its roots and waits for the answer.
+    ///
+    /// # Errors
+    /// if the client does not answer within the timeout set by
+    /// [`McpOptions::with_timeout`](crate::app::options::McpOptions::with_timeout), or answers
+    /// with an error.
     ///
     /// # Example
     /// ```no_run
@@ -39,7 +44,12 @@ impl Context {
         self.send_request(req).await?.into_result()
     }
 
-    /// Sends the sampling request to the client
+    /// Asks the client to sample a message from its model and waits for the result.
+    ///
+    /// # Errors
+    /// if the client does not answer within the timeout set by
+    /// [`McpOptions::with_timeout`](crate::app::options::McpOptions::with_timeout), or answers
+    /// with an error.
     ///
     /// # Example
     /// ```no_run
@@ -77,7 +87,12 @@ impl Context {
         self.send_request(req).await?.into_result()
     }
 
-    /// Sends the sampling request to the client
+    /// Asks the client to sample a message from its model and waits for the result.
+    ///
+    /// # Errors
+    /// if the client does not answer within the timeout set by
+    /// [`McpOptions::with_timeout`](crate::app::options::McpOptions::with_timeout), or answers
+    /// with an error.
     ///
     /// # Example
     /// ```no_run
@@ -117,11 +132,16 @@ impl Context {
             .await
     }
 
-    /// Sends the elicitation request to the client
+    /// Asks the client for input from its user and waits for the answer.
+    ///
+    /// # Errors
+    /// if the client does not answer within the timeout set by
+    /// [`McpOptions::with_timeout`](crate::app::options::McpOptions::with_timeout), or answers
+    /// with an error.
     ///
     /// # Example
     /// ```no_run
-    /// # #[cfg(feature = "serve-macros")] {
+    /// # #[cfg(feature = "server-macros")] {
     /// use neva::{
     ///     Context,
     ///     error::Error,
@@ -131,8 +151,9 @@ impl Context {
     ///
     /// #[tool]
     /// async fn generate_poem(ctx: Context, _topic: String) -> Result<String, Error> {
-    ///     let params = ElicitRequestParams::new("What is the poem mood you'd like?")
-    ///         .with_required("mood", "string");
+    ///     let params = ElicitRequestParams::form("What is the poem mood you'd like?")
+    ///         .with_required("mood", "string")
+    ///         .into();
     ///     let result = ctx.elicit(params).await?;
     ///     Ok(format!("{:?}", result.content))
     /// }
@@ -150,16 +171,23 @@ impl Context {
         self.send_request(req).await?.into_result()
     }
 
-    /// Requests elicitation input from the client (MRTR, MCP 2026-07-28).
+    /// Asks the client for input from its user, under `key` (MRTR, MCP 2026-07-28).
     ///
-    /// On the first dispatch the answer for `key` is absent: the request is
-    /// recorded and an internal sentinel error is returned, which the server
-    /// converts into an `InputRequiredResult`. When the client retries with
-    /// the answer, this handler re-runs and the call returns the cached
-    /// [`ElicitResult`].
+    /// On the first round the answer for `key` is absent: the call returns an error that the
+    /// handler passes on with `?`, and the server answers the request with an
+    /// `InputRequiredResult` asking for the input. When the client retries with the answer,
+    /// the handler runs again and the call returns that [`ElicitResult`].
     ///
     /// **Important:** code before an `elicit` point re-executes on every
-    /// round-trip -- keep it side-effect-free.
+    /// round-trip -- keep it side-effect-free, or guard it with [`Self::once`],
+    /// [`Self::memo`] or [`Self::on_commit`].
+    ///
+    /// # Errors
+    /// with [`InvalidRequest`](crate::error::ErrorCode::InvalidRequest) when the call is
+    /// task-augmented, which asks through `ctx.task()` instead, or when the request is not
+    /// one a handler can ask from; and with
+    /// [`MissingRequiredClientCapability`](crate::error::ErrorCode::MissingRequiredClientCapability)
+    /// when the caller did not declare elicitation.
     ///
     /// # Example
     /// ```no_run
@@ -203,7 +231,7 @@ impl Context {
         }
     }
 
-    /// What the caller declared it can answer, from this request's `_meta`
+    /// Returns what the caller declared it can answer, from this request's `_meta`
     /// (MCP 2026-07-28).
     ///
     /// Capabilities are declared per request, so this is the caller of *this*
@@ -244,7 +272,7 @@ impl Context {
         self.client_capabilities
     }
 
-    /// The settings the caller declared for extension `id` in this request's
+    /// Returns the settings the caller declared for extension `id` in this request's
     /// `_meta`, or `None` when it did not declare that extension (MCP
     /// 2026-07-28).
     ///
@@ -275,7 +303,7 @@ impl Context {
         self.client_extensions.as_deref()?.get(id)
     }
 
-    /// Whether the caller of this request can render MCP Apps (MCP
+    /// Returns whether the caller of this request can render MCP Apps (MCP
     /// 2026-07-28).
     ///
     /// True when the caller declared
@@ -314,7 +342,8 @@ impl Context {
             .is_some_and(|capability| capability.supports_html())
     }
 
-    /// Requests an LLM completion from the client (MRTR, MCP 2026-07-28).
+    /// Asks the client to sample a message from its model, under `key` (MRTR, MCP
+    /// 2026-07-28).
     ///
     /// Same re-run/replay semantics as [`Self::elicit`]: on the first dispatch
     /// the answer for `key` is absent, so the request is recorded and the

@@ -1,4 +1,4 @@
-//! Types that describes server and client capabilities
+//! The capabilities a server and a client declare to each other.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -527,9 +527,21 @@ pub struct SamplingCreateMessageTaskCapability {
 
 #[cfg(feature = "server")]
 impl ToolsCapability {
-    /// Specifies whether this server supports notifications for changes to the tools list.
+    /// Declares that the server sends `notifications/tools/list_changed` when its tools change.
     ///
-    /// Default: _false_
+    /// Default: off.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ToolsCapability;
+    ///
+    /// let capability = ToolsCapability::default().with_list_changed();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "listChanged": true }),
+    /// );
+    /// ```
     pub fn with_list_changed(mut self) -> Self {
         self.list_changed = true;
         self
@@ -538,17 +550,42 @@ impl ToolsCapability {
 
 #[cfg(feature = "server")]
 impl ResourcesCapability {
-    /// Specifies whether this server supports notifications for changes to the resource list.
+    /// Declares that the server sends `notifications/resources/list_changed` when its
+    /// resources change.
     ///
-    /// Default: _false_
+    /// Default: off.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourcesCapability;
+    ///
+    /// let capability = ResourcesCapability::default().with_list_changed();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "listChanged": true, "subscribe": false }),
+    /// );
+    /// ```
     pub fn with_list_changed(mut self) -> Self {
         self.list_changed = true;
         self
     }
 
-    /// Specifies whether this server supports subscribing to resource updates.
+    /// Declares that a client can subscribe to changes of a resource.
     ///
-    /// Default: _false_
+    /// Default: off.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ResourcesCapability;
+    ///
+    /// let capability = ResourcesCapability::default().with_subscribe();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "listChanged": false, "subscribe": true }),
+    /// );
+    /// ```
     pub fn with_subscribe(mut self) -> Self {
         self.subscribe = true;
         self
@@ -557,9 +594,22 @@ impl ResourcesCapability {
 
 #[cfg(feature = "server")]
 impl PromptsCapability {
-    /// Specifies whether this server supports notifications for changes to the prompts list.
+    /// Declares that the server sends `notifications/prompts/list_changed` when its prompts
+    /// change.
     ///
-    /// Default: _false_
+    /// Default: off.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::PromptsCapability;
+    ///
+    /// let capability = PromptsCapability::default().with_list_changed();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "listChanged": true }),
+    /// );
+    /// ```
     pub fn with_list_changed(mut self) -> Self {
         self.list_changed = true;
         self
@@ -568,9 +618,21 @@ impl PromptsCapability {
 
 #[cfg(feature = "client")]
 impl RootsCapability {
-    /// Specifies whether this client supports notifications for changes to the roots list.
+    /// Declares that the client sends `notifications/roots/list_changed` when its roots change.
     ///
-    /// Default: _false_
+    /// Default: off.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::RootsCapability;
+    ///
+    /// let capability = RootsCapability::default().with_list_changed();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "listChanged": true }),
+    /// );
+    /// ```
     pub fn with_list_changed(mut self) -> Self {
         self.list_changed = true;
         self
@@ -579,17 +641,41 @@ impl RootsCapability {
 
 #[cfg(feature = "client")]
 impl SamplingCapability {
-    /// Specifies whether this client supports context inclusion.
+    /// Declares that the client honors `includeContext` in a sampling request.
     ///
-    /// Default: `None`
+    /// Default: not declared.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::SamplingCapability;
+    ///
+    /// let capability = SamplingCapability::default().with_context();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "context": {} }),
+    /// );
+    /// ```
     pub fn with_context(mut self) -> Self {
         self.context = Some(SamplingContextCapability {});
         self
     }
 
-    /// Specifies whether this client supports the tool use feature.
+    /// Declares that the client honors `tools` and `toolChoice` in a sampling request.
     ///
-    /// Default: `None`
+    /// Default: not declared.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::SamplingCapability;
+    ///
+    /// let capability = SamplingCapability::default().with_tools();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "tools": {} }),
+    /// );
+    /// ```
     pub fn with_tools(mut self) -> Self {
         self.tools = Some(SamplingToolsCapability {});
         self
@@ -598,17 +684,41 @@ impl SamplingCapability {
 
 #[cfg(feature = "client")]
 impl ElicitationCapability {
-    /// Specifies whether this client supports `form` elicitation mode.
+    /// Declares that the client answers `form` mode elicitations.
     ///
-    /// Default: `None`
+    /// Default: not declared.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ElicitationCapability;
+    ///
+    /// let capability = ElicitationCapability::default().with_form();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "form": {} }),
+    /// );
+    /// ```
     pub fn with_form(mut self) -> Self {
         self.form = Some(ElicitationFormCapability {});
         self
     }
 
-    /// Specifies whether this client supports `url` elicitation mode.
+    /// Declares that the client answers `url` mode elicitations.
     ///
-    /// Default: `None`
+    /// Default: not declared.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::ElicitationCapability;
+    ///
+    /// let capability = ElicitationCapability::default().with_url();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "url": {} }),
+    /// );
+    /// ```
     pub fn with_url(mut self) -> Self {
         self.url = Some(ElicitationUrlCapability {});
         self
@@ -617,19 +727,63 @@ impl ElicitationCapability {
 
 #[cfg(all(feature = "server", feature = "tasks", feature = "legacy-spec"))]
 impl ServerTasksCapability {
-    /// Specifies whether this server supports `tasks/cancel` requests
+    /// Declares that the server answers `tasks/cancel`.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ServerTasksCapability;
+    ///
+    /// let capability = ServerTasksCapability::default().with_cancel();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "cancel": {} }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_cancel(mut self) -> Self {
         self.cancel = Some(TaskCancellationCapability {});
         self
     }
 
-    /// Specifies whether this server supports `tasks/list` requests
+    /// Declares that the server answers `tasks/list`.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ServerTasksCapability;
+    ///
+    /// let capability = ServerTasksCapability::default().with_list();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "list": {} }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_list(mut self) -> Self {
         self.list = Some(TaskListCapability {});
         self
     }
 
-    /// Specifies whether this server supports task-augmented requests
+    /// Declares the requests the server accepts as tasks, configured by `config`.
+    ///
+    /// `config` takes the declaration with no request named and returns it changed.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ServerTasksCapability;
+    ///
+    /// let capability = ServerTasksCapability::default().with_requests(|req| req.with_tools());
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "requests": { "tools": { "call": {} } } }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_requests<F>(mut self, config: F) -> Self
     where
         F: FnOnce(ServerTaskRequestsCapability) -> ServerTaskRequestsCapability,
@@ -638,12 +792,45 @@ impl ServerTasksCapability {
         self
     }
 
-    /// Specifies whether this server supports task-augmented tools-related requests
+    /// Declares that the server accepts `tools/call` as a task.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ServerTasksCapability;
+    ///
+    /// let capability = ServerTasksCapability::default().with_tools();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "requests": { "tools": { "call": {} } } }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_tools(self) -> Self {
         self.with_requests(|req| req.with_tools())
     }
 
-    /// Specifies whether this server supports all task-augmented capabilities
+    /// Declares everything the server can do with tasks: `tasks/cancel`, `tasks/list` and
+    /// `tools/call` as a task.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ServerTasksCapability;
+    ///
+    /// let capability = ServerTasksCapability::default().with_all();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({
+    ///         "cancel": {},
+    ///         "list": {},
+    ///         "requests": { "tools": { "call": {} } }
+    ///     }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_all(self) -> Self {
         self.with_cancel().with_list().with_tools()
     }
@@ -651,19 +838,64 @@ impl ServerTasksCapability {
 
 #[cfg(all(feature = "client", feature = "tasks", feature = "legacy-spec"))]
 impl ClientTasksCapability {
-    /// Specifies whether this client supports `tasks/cancel` requests
+    /// Declares that the client answers `tasks/cancel`.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ClientTasksCapability;
+    ///
+    /// let capability = ClientTasksCapability::default().with_cancel();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "cancel": {} }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_cancel(mut self) -> Self {
         self.cancel = Some(TaskCancellationCapability {});
         self
     }
 
-    /// Specifies whether this client supports `tasks/list` requests
+    /// Declares that the client answers `tasks/list`.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ClientTasksCapability;
+    ///
+    /// let capability = ClientTasksCapability::default().with_list();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "list": {} }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_list(mut self) -> Self {
         self.list = Some(TaskListCapability {});
         self
     }
 
-    /// Specifies whether this client supports task-augmented requests
+    /// Declares the requests the client accepts as tasks, configured by `config`.
+    ///
+    /// `config` takes the declaration with no request named and returns it changed.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ClientTasksCapability;
+    ///
+    /// let capability = ClientTasksCapability::default()
+    ///     .with_requests(|req| req.with_elicitation());
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "requests": { "elicitation": { "create": {} } } }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_requests<F>(mut self, config: F) -> Self
     where
         F: FnOnce(ClientTaskRequestsCapability) -> ClientTaskRequestsCapability,
@@ -672,18 +904,70 @@ impl ClientTasksCapability {
         self
     }
 
-    /// Specifies whether this client supports task-augmented elicitation-related requests
-    pub fn with_elicitation(self) -> Self {
-        self.with_requests(|req| req.with_elicitation())
+    /// Declares that the client accepts `elicitation/create` as a task.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ClientTasksCapability;
+    ///
+    /// let capability = ClientTasksCapability::default().with_elicitation();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "requests": { "elicitation": { "create": {} } } }),
+    /// );
+    /// # }
+    /// ```
+    pub fn with_elicitation(mut self) -> Self {
+        self.requests = Some(self.requests.unwrap_or_default().with_elicitation());
+        self
     }
 
-    /// Specifies whether this client supports task-augmented sampling-related requests
+    /// Declares that the client accepts `sampling/createMessage` as a task.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ClientTasksCapability;
+    ///
+    /// let capability = ClientTasksCapability::default().with_sampling();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "requests": { "sampling": { "createMessage": {} } } }),
+    /// );
+    /// # }
+    /// ```
     #[cfg(feature = "legacy-spec")]
-    pub fn with_sampling(self) -> Self {
-        self.with_requests(|req| req.with_sampling())
+    pub fn with_sampling(mut self) -> Self {
+        self.requests = Some(self.requests.unwrap_or_default().with_sampling());
+        self
     }
 
-    /// Specifies whether this client supports all task-augmented capabilities
+    /// Declares everything the client can do with tasks: `tasks/cancel`, `tasks/list`, and
+    /// `elicitation/create` and `sampling/createMessage` as tasks.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ClientTasksCapability;
+    ///
+    /// let capability = ClientTasksCapability::default().with_all();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({
+    ///         "cancel": {},
+    ///         "list": {},
+    ///         "requests": {
+    ///             "elicitation": { "create": {} },
+    ///             "sampling": { "createMessage": {} }
+    ///         }
+    ///     }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_all(self) -> Self {
         #[cfg(feature = "legacy-spec")]
         return self
@@ -698,7 +982,21 @@ impl ClientTasksCapability {
 
 #[cfg(all(feature = "server", feature = "tasks", feature = "legacy-spec"))]
 impl ServerTaskRequestsCapability {
-    /// Specifies task support for tool-related requests.
+    /// Declares that `tools/call` is accepted as a task.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ServerTaskRequestsCapability;
+    ///
+    /// let capability = ServerTaskRequestsCapability::default().with_tools();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "tools": { "call": {} } }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_tools(mut self) -> Self {
         self.tools = Some(ToolsTaskCapability {
             call: Some(ToolsCallTaskCapability {}),
@@ -709,7 +1007,21 @@ impl ServerTaskRequestsCapability {
 
 #[cfg(all(feature = "client", feature = "tasks", feature = "legacy-spec"))]
 impl ClientTaskRequestsCapability {
-    /// Specifies task support for elicitation-related requests.
+    /// Declares that `elicitation/create` is accepted as a task.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ClientTaskRequestsCapability;
+    ///
+    /// let capability = ClientTaskRequestsCapability::default().with_elicitation();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "elicitation": { "create": {} } }),
+    /// );
+    /// # }
+    /// ```
     pub fn with_elicitation(mut self) -> Self {
         self.elicitation = Some(ElicitationTaskCapability {
             create: Some(ElicitationCreateTaskCapability {}),
@@ -717,7 +1029,21 @@ impl ClientTaskRequestsCapability {
         self
     }
 
-    /// Specifies task support for sampling-related requests.
+    /// Declares that `sampling/createMessage` is accepted as a task.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(all(feature = "tasks", feature = "legacy-spec"))] {
+    /// use neva::types::ClientTaskRequestsCapability;
+    ///
+    /// let capability = ClientTaskRequestsCapability::default().with_sampling();
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_value(&capability).unwrap(),
+    ///     serde_json::json!({ "sampling": { "createMessage": {} } }),
+    /// );
+    /// # }
+    /// ```
     #[cfg(feature = "legacy-spec")]
     pub fn with_sampling(mut self) -> Self {
         self.sampling = Some(SamplingTaskCapability {

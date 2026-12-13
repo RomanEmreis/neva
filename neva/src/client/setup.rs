@@ -10,7 +10,18 @@
 use super::*;
 
 impl Client {
-    /// Initializes a new client app
+    /// Creates a client with the default options and no transport.
+    ///
+    /// The transport is chosen with [`with_options`](Self::with_options); connecting without
+    /// one fails.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_stdio("cargo", ["run", "-p", "server"]));
+    /// ```
     pub fn new() -> Self {
         Self {
             options: McpOptions::default(),
@@ -22,7 +33,22 @@ impl Client {
         }
     }
 
-    /// Configure MCP client options
+    /// Configures the client's [`McpOptions`]: its transport, name and version, capabilities and
+    /// timeouts.
+    ///
+    /// `config` takes the current options and returns them changed, so several calls add up.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    /// use std::time::Duration;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt
+    ///         .with_default_http()
+    ///         .with_name("my-client")
+    ///         .with_timeout(Duration::from_secs(30)));
+    /// ```
     pub fn with_options<F>(mut self, config: F) -> Self
     where
         F: FnOnce(McpOptions) -> McpOptions,
@@ -31,7 +57,7 @@ impl Client {
         self
     }
 
-    /// Adds a new Root
+    /// Adds a root and, once connected, tells the server the roots changed.
     ///
     /// # Example
     /// ```no_run
@@ -55,7 +81,7 @@ impl Client {
         self
     }
 
-    /// Adds multiple new Roots.
+    /// Adds several roots and, once connected, tells the server the roots changed.
     ///
     /// # Example
     /// ```no_run
@@ -86,7 +112,9 @@ impl Client {
         self
     }
 
-    /// Sends the "notifications/roots/list_changed" notification to the server
+    /// Tells the server the roots changed, with `notifications/roots/list_changed`.
+    ///
+    /// Before [`connect`](Self::connect) it does nothing.
     #[deprecated(
         note = "Roots are deprecated in MCP 2026-07-28: the capability-driven `roots/list` request is gone and the ability is re-homed onto MRTR -- see `Context::list_roots`. Under MCP 2026-07-28 this configures what the client answers MRTR `roots/list` input requests with."
     )]
@@ -97,7 +125,7 @@ impl Client {
         }
     }
 
-    /// Registers a handler that will be running when a "sampling/createMessage" request is received
+    /// Registers the handler that answers the server's `sampling/createMessage` requests.
     ///
     /// The handler may be asynchronous or synchronous, and a blocking one goes
     /// through [`blocking`](crate::blocking); see [`ClientHandler`].
@@ -119,7 +147,10 @@ impl Client {
         self
     }
 
-    /// Registers a handler that will be running when an "elicitation/create" request is received
+    /// Registers the handler that answers the server's `elicitation/create` requests.
+    ///
+    /// It replaces a handler registered earlier. The client declares the elicitation
+    /// capability with [`McpOptions::with_elicitation`].
     ///
     /// The handler may be asynchronous or synchronous, and a blocking one goes
     /// through [`blocking`](crate::blocking); see [`ClientHandler`].
@@ -155,7 +186,16 @@ impl Client {
         self
     }
 
-    /// Connects the MCP client to the MCP server
+    /// Starts the transport and performs the handshake with the server.
+    ///
+    /// The default build opens with `server/discover`, and falls back to the legacy
+    /// `initialize` handshake for a server that answers it is not an MCP 2026-07-28 server.
+    /// The `legacy-spec` build sends `initialize` alone.
+    ///
+    /// # Errors
+    /// if no transport is configured or it cannot be started, such as a stdio server that
+    /// cannot be spawned, or if the handshake fails, such as on a server speaking no protocol
+    /// version this client does. A failed `connect` can be tried again on the same client.
     ///
     /// # Example
     /// ```no_run
@@ -212,7 +252,7 @@ impl Client {
         self.init().await
     }
 
-    /// Disconnects the MCP client from the MCP server
+    /// Closes the connection to the server and stops the transport.
     ///
     /// # Example
     /// ```no_run
@@ -314,7 +354,9 @@ impl Client {
         Ok(())
     }
 
-    /// Sends `initialize` request to an MCP server (legacy handshake).
+    /// Performs the `initialize` handshake again (legacy handshake).
+    ///
+    /// [`connect`](Self::connect) performs it already.
     #[cfg(feature = "legacy-spec")]
     pub async fn init(&mut self) -> Result<(), Error> {
         self.legacy_init().await
@@ -365,10 +407,11 @@ impl Client {
             .await
     }
 
-    /// Discovers server capabilities via `server/discover` (MCP 2026-07-28).
+    /// Reads the server's capabilities and instructions again with `server/discover`
+    /// (MCP 2026-07-28).
     ///
-    /// Replaces the `initialize`/`initialized` handshake. No `initialized`
-    /// notification is sent -- the transport is stateless.
+    /// # Errors
+    /// if the server does not answer it, or does not support MCP 2026-07-28.
     #[cfg(not(feature = "legacy-spec"))]
     pub async fn discover(&mut self) -> Result<(), Error> {
         let resp = self.send_request(Self::discover_request()).await?;
@@ -418,21 +461,21 @@ impl Client {
         Ok(())
     }
 
-    /// The dual-mode handshake (issue #84): tries `server/discover`
-    /// first and, when the server clearly doesn't speak the 2026-07-28 protocol,
-    /// falls back to the legacy `initialize` handshake and marks the
-    /// peer as legacy -- subsequent traffic uses legacy semantics
-    /// (session header, SSE stream, no MRTR, no 2026-07-28 routing headers).
+    /// Performs the handshake again: `server/discover`, falling back to the legacy
+    /// `initialize` for a server that answers it is not an MCP 2026-07-28 server.
     ///
-    /// Only **wire-phase** failures classify for the fallback: transport
-    /// errors and the server's JSON-RPC *error* reply. Once the server
-    /// answers `server/discover` successfully, the peer has committed to
-    /// the 2026-07-28 protocol -- later local failures (a malformed result, an
-    /// unsupported/mismatched `protocolVersion`) surface as real errors
-    /// instead of a misleading fallback attempt on a transport that
-    /// version validation may already have cancelled.
+    /// [`connect`](Self::connect) performs it already. After a fallback the connection
+    /// speaks the legacy protocol.
+    ///
+    /// # Errors
+    /// if the server cannot be reached, or answers `server/discover` with a result that
+    /// does not support MCP 2026-07-28.
     #[cfg(not(feature = "legacy-spec"))]
     pub async fn init(&mut self) -> Result<(), Error> {
+        // Only a wire-phase failure falls back: a transport error or the
+        // server's error reply. Once the server has answered `server/discover`,
+        // a malformed result or an unsupported version is a real error, and
+        // version validation may already have cancelled the transport.
         let resp = match self.send_request(Self::discover_request()).await {
             Ok(resp) => resp,
             Err(err) if is_fallback_trigger(&err) => return self.fallback_init(&err).await,
@@ -471,7 +514,7 @@ impl Client {
         self.options.peer_mode.is_legacy()
     }
 
-    /// Sends a ping to the MCP server
+    /// Sends a `ping` to the server and returns its response.
     ///
     /// Removed in MCP 2026-07-28; available only under `legacy-spec`.
     #[cfg(feature = "legacy-spec")]

@@ -1,11 +1,36 @@
-//! Additional helper methods for [`Client`] for variety notification subscription
+//! Handlers for the notifications a server sends a [`Client`].
 
 use super::Client;
 use crate::types::notification::Notification;
 use std::future::Future;
 
 impl Client {
-    /// Maps a `handler` to the `notifications/resources/updated` event
+    /// Registers `handler` for `notifications/resources/updated`, which the server sends when a
+    /// resource the client subscribed to changes.
+    ///
+    /// Call it after [`connect`](Client::connect), which learns the server's capabilities.
+    /// Under MCP 2026-07-28 the notification arrives on a stream opened with
+    /// `Client::listen`; the legacy protocol sends it on the connection itself.
+    ///
+    /// # Panics
+    /// if the server did not declare `resources.subscribe`, or the client is not connected.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{Client, error::Error};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), Error> {
+    /// let mut client = Client::new()
+    ///     .with_options(|opt| opt.with_default_http());
+    /// client.connect().await?;
+    ///
+    /// client.on_resource_changed(|notification| async move {
+    ///     println!("{notification:?}");
+    /// });
+    /// # client.disconnect().await
+    /// # }
+    /// ```
     pub fn on_resource_changed<F, R>(&mut self, handler: F)
     where
         F: Fn(Notification) -> R + Clone + Send + Sync + 'static,
@@ -19,7 +44,32 @@ impl Client {
         self.subscribe(crate::types::resource::commands::UPDATED, handler);
     }
 
-    /// Maps a `handler` to the `notifications/resources/list_changed` event
+    /// Registers `handler` for `notifications/resources/list_changed`, which the server sends
+    /// when its list of resources changes.
+    ///
+    /// Call it after [`connect`](Client::connect), which learns the server's capabilities.
+    /// Under MCP 2026-07-28 the notification arrives on a stream opened with
+    /// `Client::listen`; the legacy protocol sends it on the connection itself.
+    ///
+    /// # Panics
+    /// if the server did not declare `resources.listChanged`, or the client is not connected.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{Client, error::Error};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), Error> {
+    /// let mut client = Client::new()
+    ///     .with_options(|opt| opt.with_default_http());
+    /// client.connect().await?;
+    ///
+    /// client.on_resources_changed(|notification| async move {
+    ///     println!("{notification:?}");
+    /// });
+    /// # client.disconnect().await
+    /// # }
+    /// ```
     pub fn on_resources_changed<F, R>(&mut self, handler: F)
     where
         F: Fn(Notification) -> R + Clone + Send + Sync + 'static,
@@ -33,7 +83,32 @@ impl Client {
         self.subscribe(crate::types::resource::commands::LIST_CHANGED, handler);
     }
 
-    /// Maps a `handler` to the `notifications/tools/list_changed` event
+    /// Registers `handler` for `notifications/tools/list_changed`, which the server sends when
+    /// its list of tools changes.
+    ///
+    /// Call it after [`connect`](Client::connect), which learns the server's capabilities.
+    /// Under MCP 2026-07-28 the notification arrives on a stream opened with
+    /// `Client::listen`; the legacy protocol sends it on the connection itself.
+    ///
+    /// # Panics
+    /// if the server did not declare `tools.listChanged`, or the client is not connected.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{Client, error::Error};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), Error> {
+    /// let mut client = Client::new()
+    ///     .with_options(|opt| opt.with_default_http());
+    /// client.connect().await?;
+    ///
+    /// client.on_tools_changed(|notification| async move {
+    ///     println!("{notification:?}");
+    /// });
+    /// # client.disconnect().await
+    /// # }
+    /// ```
     pub fn on_tools_changed<F, R>(&mut self, handler: F)
     where
         F: Fn(Notification) -> R + Clone + Send + Sync + 'static,
@@ -47,7 +122,32 @@ impl Client {
         self.subscribe(crate::types::tool::commands::LIST_CHANGED, handler);
     }
 
-    /// Maps a `handler` to the `notifications/prompts/list_changed` event
+    /// Registers `handler` for `notifications/prompts/list_changed`, which the server sends
+    /// when its list of prompts changes.
+    ///
+    /// Call it after [`connect`](Client::connect), which learns the server's capabilities.
+    /// Under MCP 2026-07-28 the notification arrives on a stream opened with
+    /// `Client::listen`; the legacy protocol sends it on the connection itself.
+    ///
+    /// # Panics
+    /// if the server did not declare `prompts.listChanged`, or the client is not connected.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::{Client, error::Error};
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), Error> {
+    /// let mut client = Client::new()
+    ///     .with_options(|opt| opt.with_default_http());
+    /// client.connect().await?;
+    ///
+    /// client.on_prompts_changed(|notification| async move {
+    ///     println!("{notification:?}");
+    /// });
+    /// # client.disconnect().await
+    /// # }
+    /// ```
     pub fn on_prompts_changed<F, R>(&mut self, handler: F)
     where
         F: Fn(Notification) -> R + Clone + Send + Sync + 'static,
@@ -61,7 +161,11 @@ impl Client {
         self.subscribe(crate::types::prompt::commands::LIST_CHANGED, handler);
     }
 
-    /// Maps a `handler` to the `notifications/elicitation/completed` event
+    /// Registers `handler` for `notifications/elicitation/complete`, which the server sends when
+    /// a URL elicitation is completed.
+    ///
+    /// # Panics
+    /// if the client did not declare the elicitation capability.
     #[cfg(feature = "legacy-spec")]
     pub fn on_elicitation_completed<F, R>(&mut self, handler: F)
     where
@@ -76,7 +180,10 @@ impl Client {
         self.subscribe(crate::types::elicitation::commands::COMPLETE, handler);
     }
 
-    /// Maps a `handler` to the `notifications/tasks/status` event
+    /// Registers `handler` for the notification the server sends when a task changes.
+    ///
+    /// # Panics
+    /// if the client did not declare the tasks capability, or the server did not.
     #[cfg(feature = "tasks")]
     pub fn on_task_status<F, R>(&mut self, handler: F)
     where
@@ -90,13 +197,28 @@ impl Client {
 }
 
 impl Client {
-    /// Maps the `handler` to a specific `event`
+    /// Registers `handler` for the notification method `event`, replacing a handler registered
+    /// for it earlier.
     ///
     /// Handlers run on a task of their own, one notification at a time and in
     /// the order the notifications arrived, so a handler sees a call's progress
     /// in order. The answers to calls do not wait for them: a call can return
     /// before the handler has run for a notification that arrived ahead of its
     /// answer.
+    ///
+    /// Unlike the `on_*` helpers it checks no capability, and it may be called before
+    /// [`connect`](Client::connect).
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let mut client = Client::new();
+    ///
+    /// client.subscribe("notifications/message", |notification| async move {
+    ///     println!("{notification:?}");
+    /// });
+    /// ```
     pub fn subscribe<E, F, R>(&mut self, event: E, handler: F)
     where
         E: Into<String>,
@@ -109,7 +231,17 @@ impl Client {
             .subscribe(event, handler);
     }
 
-    /// Unsubscribe a handler from the `event`
+    /// Removes the handler registered for the notification method `event`, if there is one.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let mut client = Client::new();
+    ///
+    /// client.subscribe("notifications/message", |_| async {});
+    /// client.unsubscribe("notifications/message");
+    /// ```
     pub fn unsubscribe(&mut self, event: impl AsRef<str>) {
         if let Some(notification_handler) = &self.options.notification_handler {
             notification_handler.unsubscribe(event);

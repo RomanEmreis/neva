@@ -1,4 +1,4 @@
-//! Extractors for Dependency Injection
+//! The [`Dc`] extractor.
 
 use crate::app::handler::{FromHandlerParams, HandlerParams};
 use crate::error::{Error, ErrorCode};
@@ -10,9 +10,29 @@ use std::{
     sync::Arc,
 };
 
-/// `Dc` stands for Dependency Container.  
-/// This struct wraps an injectable type `T` that is **shared** between all handlers
-/// through an [`Arc`].
+/// A service of type `T` taken from the dependency container by a handler argument.
+///
+/// `Dc` stands for Dependency Container. It dereferences to `T`; a mutable dereference clones
+/// `T` first when the instance is shared. A handler taking a `Dc<T>` for a `T` nobody
+/// registered fails, and the request is answered with an internal error.
+///
+/// # Example
+/// ```no_run
+/// use neva::{App, di::Dc};
+///
+/// #[derive(Default, Clone)]
+/// struct Greeter {
+///     greeting: &'static str,
+/// }
+///
+/// let mut app = App::new()
+///     .add_singleton(Greeter { greeting: "Hello" });
+///
+/// app.map_tool("greet", |name: String, greeter: Dc<Greeter>| async move {
+///     format!("{}, {name}!", greeter.greeting)
+/// })
+/// .with_arg_names(["name"]);
+/// ```
 #[derive(Debug, Clone)]
 pub struct Dc<T: Send + Sync>(Arc<T>);
 
@@ -33,7 +53,7 @@ impl<T: Clone + Send + Sync> DerefMut for Dc<T> {
 }
 
 impl<T: Send + Sync> Dc<T> {
-    /// Unwraps the inner [`Arc`]
+    /// Returns the shared instance as an [`Arc`].
     #[inline]
     pub fn into_inner(self) -> Arc<T> {
         self.0
@@ -41,9 +61,7 @@ impl<T: Send + Sync> Dc<T> {
 }
 
 impl<T: Send + Sync + Clone> Dc<T> {
-    /// Clones and returns the inner `T`.
-    ///
-    /// Equivalent to calling [`Clone::clone`] on the inner `T`.
+    /// Returns a clone of the instance.
     #[inline]
     pub fn cloned(&self) -> T {
         self.0.as_ref().clone()

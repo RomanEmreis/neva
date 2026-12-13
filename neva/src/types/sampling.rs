@@ -15,7 +15,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 const DEFAULT_MESSAGE_MAX_TOKENS: i32 = 512;
 
-/// List of commands for Sampling
+/// The method names of sampling.
 pub mod commands {
     /// Command name for sampling
     pub const CREATE: &str = "sampling/createMessage";
@@ -430,7 +430,15 @@ impl From<String> for ModelHint {
 }
 
 impl SamplingMessage {
-    /// Creates a new [`SamplingMessage`]
+    /// Creates a message from `role` with no content yet.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Role, sampling::SamplingMessage};
+    ///
+    /// let message = SamplingMessage::new(Role::User).with("Hello");
+    /// assert_eq!(message.role, Role::User);
+    /// ```
     #[inline]
     pub fn new(role: Role) -> Self {
         Self {
@@ -439,17 +447,42 @@ impl SamplingMessage {
         }
     }
 
-    /// Creates a new [`SamplingMessage`] with a user role
+    /// Creates a message from the user with no content yet.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Role, sampling::SamplingMessage};
+    ///
+    /// let message = SamplingMessage::user().with("Summarize this text.");
+    /// assert_eq!(message.role, Role::User);
+    /// ```
     pub fn user() -> Self {
         Self::new(Role::User)
     }
 
-    /// Creates a new [`SamplingMessage`] with an assistant role
+    /// Creates a message from the assistant with no content yet.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Role, sampling::SamplingMessage};
+    ///
+    /// let message = SamplingMessage::assistant().with("Here is the summary.");
+    /// assert_eq!(message.role, Role::Assistant);
+    /// ```
     pub fn assistant() -> Self {
         Self::new(Role::Assistant)
     }
 
-    /// Sets the content
+    /// Adds `content` to the message, after the content it has.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::SamplingMessage;
+    ///
+    /// let message = SamplingMessage::user()
+    ///     .with("Describe these two images.")
+    ///     .with("And compare them.");
+    /// ```
     pub fn with<T: Into<Content>>(mut self, content: T) -> Self {
         self.content.push(content.into());
         self
@@ -457,37 +490,92 @@ impl SamplingMessage {
 }
 
 impl ModelPreferences {
-    /// Creates a new [`ModelPreferences`]
+    /// Creates preferences with no priority and no hint.
     #[inline]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Sets the cost priority
+    /// Sets how much to prioritize cost when choosing a model, from `0.0` (not at all) to
+    /// `1.0` (most).
+    ///
+    /// Advisory: the client may ignore it.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::ModelPreferences;
+    ///
+    /// let pref = ModelPreferences::new().with_cost_priority(0.8);
+    /// assert_eq!(pref.cost_priority, Some(0.8));
+    /// ```
     pub fn with_cost_priority(mut self, priority: f32) -> Self {
         self.cost_priority = Some(priority);
         self
     }
 
-    /// Sets the speed priority
+    /// Sets how much to prioritize speed (latency) when choosing a model, from `0.0` (not at
+    /// all) to `1.0` (most).
+    ///
+    /// Advisory: the client may ignore it.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::ModelPreferences;
+    ///
+    /// let pref = ModelPreferences::new().with_speed_priority(0.8);
+    /// assert_eq!(pref.speed_priority, Some(0.8));
+    /// ```
     pub fn with_speed_priority(mut self, priority: f32) -> Self {
         self.speed_priority = Some(priority);
         self
     }
 
-    /// Sets the intelligence priority
+    /// Sets how much to prioritize intelligence when choosing a model, from `0.0` (not at all) to
+    /// `1.0` (most).
+    ///
+    /// Advisory: the client may ignore it.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::ModelPreferences;
+    ///
+    /// let pref = ModelPreferences::new().with_intel_priority(0.8);
+    /// assert_eq!(pref.intelligence_priority, Some(0.8));
+    /// ```
     pub fn with_intel_priority(mut self, priority: f32) -> Self {
         self.intelligence_priority = Some(priority);
         self
     }
 
-    /// Sets the model hint
+    /// Adds a model name hint, after the hints already given.
+    ///
+    /// The client evaluates hints in order and may treat a name as a substring of a model name.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::ModelPreferences;
+    ///
+    /// let pref = ModelPreferences::new()
+    ///     .with_hint("claude-opus")
+    ///     .with_hint("claude");
+    /// assert_eq!(pref.hints.map(|hints| hints.len()), Some(2));
+    /// ```
     pub fn with_hint(mut self, hint: impl Into<ModelHint>) -> Self {
         self.hints.get_or_insert_with(Vec::new).push(hint.into());
         self
     }
 
-    /// Sets the model hints
+    /// Adds several model name hints, after the hints already given.
+    ///
+    /// The client evaluates hints in order and may treat a name as a substring of a model name.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::ModelPreferences;
+    ///
+    /// let pref = ModelPreferences::new().with_hints(["claude-opus", "claude"]);
+    /// assert_eq!(pref.hints.map(|hints| hints.len()), Some(2));
+    /// ```
     pub fn with_hints<T, I>(mut self, hint: T) -> Self
     where
         T: IntoIterator<Item = I>,
@@ -501,7 +589,7 @@ impl ModelPreferences {
 }
 
 impl ModelHint {
-    /// Creates a new [`ModelHint`]
+    /// Creates a hint naming the model `name`.
     #[inline]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -511,7 +599,7 @@ impl ModelHint {
 }
 
 impl ToolChoice {
-    /// Creates a new [`ToolChoice`] with [`ToolChoiceMode::Auto`]
+    /// Creates a tool choice that lets the model decide whether to call a tool.
     #[inline]
     pub fn auto() -> Self {
         Self {
@@ -519,7 +607,7 @@ impl ToolChoice {
         }
     }
 
-    /// Creates a new [`ToolChoice`] with [`ToolChoiceMode::None`]
+    /// Creates a tool choice that forbids the model to call a tool.
     #[inline]
     pub fn none() -> Self {
         Self {
@@ -527,7 +615,7 @@ impl ToolChoice {
         }
     }
 
-    /// Creates a new [`ToolChoice`] with [`ToolChoiceMode::Required`]
+    /// Creates a tool choice that makes the model call at least one tool.
     #[inline]
     pub fn required() -> Self {
         Self {
@@ -555,18 +643,52 @@ impl ToolChoice {
 }
 
 impl CreateMessageRequestParams {
-    /// Creates a new empty params
+    /// Creates params with no message, `maxTokens` at 512 and nothing else set.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    ///
+    /// let params = CreateMessageRequestParams::new();
+    /// assert!(params.messages.is_empty());
+    /// assert_eq!(params.max_tokens, 512);
+    /// ```
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Creates params for a single message request
+    /// Adds `message` to the conversation, after the messages already added.
+    ///
+    /// A string becomes a text message from the user.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    ///
+    /// let params = CreateMessageRequestParams::new()
+    ///     .with_message("Write a haiku about the sea.");
+    /// assert_eq!(params.messages.len(), 1);
+    /// ```
     pub fn with_message(mut self, message: impl Into<SamplingMessage>) -> Self {
         self.messages.push(message.into());
         self
     }
 
-    /// Creates params for multiple messages request
+    /// Adds several messages to the conversation, after the messages already added.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    /// use neva::types::sampling::SamplingMessage;
+    ///
+    /// let params = CreateMessageRequestParams::new()
+    ///     .with_messages([
+    ///         SamplingMessage::user().with("What is 2 + 2?"),
+    ///         SamplingMessage::assistant().with("4"),
+    ///         SamplingMessage::user().with("And times 3?"),
+    ///     ]);
+    /// assert_eq!(params.messages.len(), 3);
+    /// ```
     pub fn with_messages<T, I>(mut self, messages: I) -> Self
     where
         I: IntoIterator<Item = T>,
@@ -576,31 +698,70 @@ impl CreateMessageRequestParams {
         self
     }
 
-    /// Sets the system prompt for this [`CreateMessageRequestParams`]
+    /// Sets the system prompt the client is asked to use.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    ///
+    /// let params = CreateMessageRequestParams::new()
+    ///     .with_sys_prompt("You are a concise assistant.");
+    /// assert_eq!(params.sys_prompt.as_deref(), Some("You are a concise assistant."));
+    /// ```
     pub fn with_sys_prompt(mut self, sys_prompt: impl Into<String>) -> Self {
         self.sys_prompt = Some(sys_prompt.into());
         self
     }
 
-    /// Sets the `max_tokens` for this [`CreateMessageRequestParams`]
+    /// Sets the maximum number of tokens the client is asked to sample.
+    ///
+    /// Default: 512.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    ///
+    /// let params = CreateMessageRequestParams::new().with_max_tokens(1024);
+    /// assert_eq!(params.max_tokens, 1024);
+    /// ```
     pub fn with_max_tokens(mut self, max_tokens: i32) -> Self {
         self.max_tokens = max_tokens;
         self
     }
 
-    /// Sets the [`ContextInclusion`] for this [`CreateMessageRequestParams`]
+    /// Sets which MCP context the client is asked to include in the prompt.
+    ///
+    /// Default: not set, which the client reads as [`ContextInclusion::None`].
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    /// use neva::types::sampling::ContextInclusion;
+    ///
+    /// let params = CreateMessageRequestParams::new()
+    ///     .with_include_ctx(ContextInclusion::None);
+    /// assert!(params.include_context.is_some());
+    /// ```
     pub fn with_include_ctx(mut self, inc: ContextInclusion) -> Self {
         self.include_context = Some(inc);
         self
     }
 
-    /// Sets the [`ContextInclusion::None`] for this [`CreateMessageRequestParams`]
+    /// Asks the client to include no MCP context in the prompt.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    ///
+    /// let params = CreateMessageRequestParams::new().with_no_ctx();
+    /// assert!(params.include_context.is_some());
+    /// ```
     pub fn with_no_ctx(mut self) -> Self {
         self.include_context = Some(ContextInclusion::None);
         self
     }
 
-    /// Sets the [`ContextInclusion::ThisServer`] for this [`CreateMessageRequestParams`]
+    /// Asks the client to include the context of this server in the prompt.
     ///
     /// **Deprecated** as of MCP 2026-07-28: omit `includeContext` or use
     /// [`Self::with_no_ctx`].
@@ -618,7 +779,8 @@ impl CreateMessageRequestParams {
         self
     }
 
-    /// Sets the [`ContextInclusion::AllServers`] for this [`CreateMessageRequestParams`]
+    /// Asks the client to include the context of every server it is connected to in the
+    /// prompt.
     ///
     /// **Deprecated** as of MCP 2026-07-28: omit `includeContext` or use
     /// [`Self::with_no_ctx`].
@@ -636,43 +798,102 @@ impl CreateMessageRequestParams {
         self
     }
 
-    /// Sets the [`ModelPreferences`] for this [`CreateMessageRequestParams`]
+    /// Sets the server's preferences for the model the client chooses.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    /// use neva::types::sampling::ModelPreferences;
+    ///
+    /// let params = CreateMessageRequestParams::new()
+    ///     .with_pref(ModelPreferences::new().with_hint("claude").with_speed_priority(0.9));
+    /// assert!(params.model_pref.is_some());
+    /// ```
     pub fn with_pref(mut self, pref: ModelPreferences) -> Self {
         self.model_pref = Some(pref);
         self
     }
 
-    /// Sets a temperature for this [`CreateMessageRequestParams`]
+    /// Sets the sampling temperature the client is asked to use.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    ///
+    /// let params = CreateMessageRequestParams::new().with_temp(0.2);
+    /// assert_eq!(params.temp, Some(0.2));
+    /// ```
     pub fn with_temp(mut self, temp: f32) -> Self {
         self.temp = Some(temp);
         self
     }
 
-    /// Sets the stop sequences for this [`CreateMessageRequestParams`]
+    /// Sets the sequences that stop sampling when the model produces one.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    ///
+    /// let params = CreateMessageRequestParams::new()
+    ///     .with_stop_seq(vec!["\n\n".into()]);
+    /// assert_eq!(params.stop_sequences.map(|seq| seq.len()), Some(1));
+    /// ```
     pub fn with_stop_seq(mut self, stop_sequences: Vec<String>) -> Self {
         self.stop_sequences = Some(stop_sequences);
         self
     }
 
-    /// Sets the list of tools that the model can use during generation
+    /// Sets the tools the model may call while sampling, and the tool choice to
+    /// [`ToolChoiceMode::Auto`].
     ///
-    /// Default: `None`
+    /// Default: no tools.
+    ///
+    /// # Example
+    /// ```
+    /// # #[cfg(feature = "server")] {
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    /// use neva::types::Tool;
+    ///
+    /// let params = CreateMessageRequestParams::new()
+    ///     .with_tools([Tool::new("get_weather", |city: String| async move { city })]);
+    /// assert!(params.tool_choice.is_some_and(|choice| choice.is_auto()));
+    /// # }
+    /// ```
     pub fn with_tools<T: IntoIterator<Item = Tool>>(mut self, tools: T) -> Self {
         self.tools = Some(tools.into_iter().collect());
         self.with_tool_choice(ToolChoiceMode::Auto)
     }
 
-    /// Sets the control mode for tool selection behavior for sampling requests.
+    /// Sets whether the model may, must or must not call the tools given with
+    /// [`with_tools`](Self::with_tools).
     ///
-    /// Default: `None`
+    /// Default: not set, which the client reads as [`ToolChoiceMode::Auto`].
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    /// use neva::types::sampling::ToolChoiceMode;
+    ///
+    /// let params = CreateMessageRequestParams::new()
+    ///     .with_tool_choice(ToolChoiceMode::Required);
+    /// assert!(params.tool_choice.is_some_and(|choice| choice.is_required()));
+    /// ```
     pub fn with_tool_choice(mut self, mode: ToolChoiceMode) -> Self {
         self.tool_choice = Some(ToolChoice { mode });
         self
     }
 
-    /// Makes the request task-augmented with TTL.
+    /// Asks the client to run the request as a task, kept for `ttl` milliseconds.
     ///
-    /// Default: `None`
+    /// Default: not a task.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageRequestParams;
+    ///
+    /// let params = CreateMessageRequestParams::new().with_ttl(Some(60_000));
+    /// assert!(params.task.is_some());
+    /// ```
     #[cfg(feature = "tasks")]
     pub fn with_ttl(mut self, ttl: Option<usize>) -> Self {
         self.task = Some(TaskMetadata { ttl });
@@ -725,7 +946,7 @@ impl CreateMessageRequestParams {
 }
 
 impl CreateMessageResult {
-    /// Creates a new [`CreateMessageResult`]
+    /// Creates a result from `role` with no content, no model name and no stop reason.
     #[inline]
     pub fn new(role: Role) -> Self {
         Self {
@@ -736,41 +957,83 @@ impl CreateMessageResult {
         }
     }
 
-    /// Creates a new [`CreateMessageResult`] with a user role
+    /// Creates a result from the user with no content yet.
     pub fn user() -> Self {
         Self::new(Role::User)
     }
 
-    /// Creates a new [`CreateMessageResult`] with an assistant role
+    /// Creates a result from the assistant with no content yet: the usual shape of a sampled
+    /// reply.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageResult;
+    ///
+    /// let result = CreateMessageResult::assistant()
+    ///     .with_model("claude-opus-5-5")
+    ///     .with_content("The sea at dusk")
+    ///     .end_turn();
+    /// assert_eq!(result.model, "claude-opus-5-5");
+    /// ```
     pub fn assistant() -> Self {
         Self::new(Role::Assistant)
     }
 
-    /// Sets the stop reason
+    /// Sets why sampling stopped.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageResult;
+    /// use neva::types::sampling::StopReason;
+    ///
+    /// let result = CreateMessageResult::assistant()
+    ///     .with_content("Truncated...")
+    ///     .with_stop_reason(StopReason::MaxTokens);
+    /// assert_eq!(result.stop_reason, Some(StopReason::MaxTokens));
+    /// ```
     pub fn with_stop_reason(mut self, reason: impl Into<StopReason>) -> Self {
         self.stop_reason = Some(reason.into());
         self
     }
 
-    /// Sets the model name
+    /// Sets the name of the model that produced the result.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageResult;
+    ///
+    /// let result = CreateMessageResult::assistant().with_model("claude-opus-5-5");
+    /// assert_eq!(result.model, "claude-opus-5-5");
+    /// ```
     pub fn with_model(mut self, model: impl Into<String>) -> Self {
         self.model = model.into();
         self
     }
 
-    /// Sets the content
+    /// Adds `content` to the result, after the content it has.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::sampling::CreateMessageResult;
+    ///
+    /// let result = CreateMessageResult::assistant()
+    ///     .with_content("First paragraph.")
+    ///     .with_content("Second paragraph.");
+    /// assert_eq!(result.text().count(), 2);
+    /// ```
     pub fn with_content<T: Into<Content>>(mut self, content: T) -> Self {
         self.content.push(content.into());
         self
     }
 
-    /// Marks that model completed the response
+    /// Sets the stop reason to `endTurn`: the model finished its reply.
     #[inline]
     pub fn end_turn(self) -> Self {
         self.with_stop_reason(StopReason::EndTurn)
     }
 
-    /// Requests a tool use and sets the stop reason to `toolUse`
+    /// Adds a request to call the tool `name` with `args`, and sets the stop reason to
+    /// `toolUse`.
     pub fn use_tool<N, Args>(self, name: N, args: Args) -> Self
     where
         N: Into<String>,
@@ -780,7 +1043,7 @@ impl CreateMessageResult {
             .with_stop_reason(StopReason::ToolUse)
     }
 
-    /// Requests to use a set of tools and sets the stop reason to `toolUse`
+    /// Adds a request to call each of `tools`, and sets the stop reason to `toolUse`.
     pub fn use_tools<N, Args>(self, tools: impl IntoIterator<Item = (N, Args)>) -> Self
     where
         N: Into<String>,

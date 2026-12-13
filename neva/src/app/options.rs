@@ -1,4 +1,4 @@
-//! MCP server options
+//! The server's configuration: [`McpOptions`].
 
 use crate::app::{collection::Collection, handler::RequestHandler};
 #[cfg(feature = "http-server")]
@@ -42,10 +42,25 @@ use crate::error::Error;
 #[cfg(all(feature = "tracing", feature = "legacy-spec"))]
 use crate::error::ErrorCode;
 
-/// Represents MCP server options that are available in runtime
+/// The server's options once it runs, shared by every request.
 pub type RuntimeMcpOptions = Arc<McpOptions>;
 
-/// Represents MCP server configuration options
+/// The server's configuration: transport, name and version, instructions, capabilities and
+/// timeouts.
+///
+/// Configured through [`App::with_options`](crate::App::with_options), which hands the options
+/// to a closure and keeps what it returns.
+///
+/// # Example
+/// ```no_run
+/// use neva::App;
+///
+/// let app = App::new()
+///     .with_options(|opt| opt
+///         .with_stdio()
+///         .with_name("weather")
+///         .with_version("1.0.0"));
+/// ```
 pub struct McpOptions {
     /// Information of current server's implementation
     pub(crate) implementation: Implementation,
@@ -319,7 +334,19 @@ impl Default for McpOptions {
 }
 
 impl McpOptions {
-    /// Sets stdio as a transport protocol
+    /// Sets the transport to stdio: the server reads requests from its stdin and writes
+    /// responses to its stdout.
+    ///
+    /// It replaces a transport set earlier. The server stops once its stdin closes and the
+    /// requests already read are answered.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_stdio());
+    /// ```
     pub fn with_stdio(mut self) -> Self {
         self.proto = Some(TransportProto::StdIoServer(StdIoServer::new()));
         self
@@ -333,17 +360,20 @@ impl McpOptions {
         self
     }
 
-    /// Sets Streamable HTTP as a transport protocol.
+    /// Sets the transport to Streamable HTTP, served by `http`.
     ///
-    /// Accepts any `HttpServer<C, E>` for any engine `E: HttpEngine`. When
-    /// no engine is specified (using the default `HttpServer::new(...)`),
-    /// the Volga engine is used.
+    /// It takes an [`HttpServer`] on any [`HttpEngine`]; [`HttpServer::new`] builds one on the
+    /// Volga engine. It replaces a transport set earlier.
     ///
     /// # Example
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
+    /// use neva::transport::HttpServer;
     ///
-    /// ```rust,ignore
-    /// // Default (Volga):
-    /// let opts = McpOptions::default().set_http(HttpServer::new("127.0.0.1:3000"));
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.set_http(HttpServer::new("127.0.0.1:3000")));
+    /// # }
     /// ```
     #[cfg(feature = "http-server")]
     pub fn set_http<C, E>(mut self, http: HttpServer<C, E>) -> Self
@@ -355,9 +385,20 @@ impl McpOptions {
         self
     }
 
-    /// Sets Streamable HTTP as a transport protocol, using the default
-    /// Volga engine. The closure receives the default-constructed server
-    /// for fluent configuration.
+    /// Sets the transport to Streamable HTTP on the Volga engine, configured by `config`.
+    ///
+    /// `config` takes a server with the defaults - `127.0.0.1:3000`, endpoint `/mcp` - and
+    /// returns it changed. It replaces a transport set earlier.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .bind("127.0.0.1:8080")
+    ///         .with_endpoint("/api/mcp")));
+    /// ```
     #[cfg(feature = "http-server-volga")]
     pub fn with_http<F>(mut self, config: F) -> Self
     where
@@ -369,24 +410,55 @@ impl McpOptions {
         self
     }
 
-    /// Sets Streamable HTTP as a transport protocol with default configuration
+    /// Sets the transport to Streamable HTTP on the Volga engine, with the defaults.
     ///
-    /// Default:
-    /// * __IP__: 127.0.0.1
-    /// * __PORT__: 3000
-    /// * __ENDPOINT__: /mcp
+    /// The defaults are:
+    /// - address: `127.0.0.1:3000`
+    /// - endpoint: `/mcp`
+    ///
+    /// It replaces a transport set earlier.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_default_http());
+    /// ```
     #[cfg(feature = "http-server-volga")]
     pub fn with_default_http(self) -> Self {
         self.with_http(|http| http)
     }
 
-    /// Specifies MCP server name
+    /// Sets the server's name, which the client sees in `serverInfo`.
+    ///
+    /// Default: `neva`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_name("weather"));
+    /// # let _ = app;
+    /// ```
     pub fn with_name(mut self, name: &str) -> Self {
         self.implementation.name = name.into();
         self
     }
 
-    /// Specifies the MCP server version
+    /// Sets the server's version, which the client sees in `serverInfo`.
+    ///
+    /// Default: the version of neva itself.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_version(env!("CARGO_PKG_VERSION")));
+    /// # let _ = app;
+    /// ```
     pub fn with_version(mut self, ver: &str) -> Self {
         self.implementation.version = ver.into();
         #[cfg(feature = "registry")]
@@ -396,7 +468,7 @@ impl McpOptions {
         self
     }
 
-    /// Specifies the instructions the server gives the client: when and how
+    /// Sets the instructions the server gives the client: when and how
     /// to use it and its features.
     ///
     /// They go out as `instructions` in the `server/discover` result, or in
@@ -425,22 +497,39 @@ impl McpOptions {
         self
     }
 
-    /// Specifies Model Context Protocol version
+    /// Sets the MCP version the server offers in the `initialize` handshake.
     ///
-    /// Default: last available legacy protocol version
+    /// Default: the latest legacy protocol version.
     ///
-    /// Available only under `legacy-spec`. The default build compiles the
-    /// server as a pure MCP 2026-07-28 peer (sampling/roots removed, stateless
-    /// transport, MRTR), so advertising an older version would claim a protocol
-    /// the build cannot actually serve -- there the version is fixed at
-    /// `2026-07-28`.
+    /// Available only under `legacy-spec`; the default build serves MCP 2026-07-28 alone.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_mcp_version("2025-06-18"));
+    /// # let _ = app;
+    /// ```
     #[cfg(feature = "legacy-spec")]
     pub fn with_mcp_version(mut self, ver: &'static str) -> Self {
         self.protocol_ver = Some(ver);
         self
     }
 
-    /// Configures tools capability
+    /// Declares the tools capability, configured by `config`.
+    ///
+    /// `config` takes the capability with every flag off and returns it changed. Registering a
+    /// tool declares the capability with every flag off; this is for turning one on.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_tools(|tools| tools.with_list_changed()));
+    /// # let _ = app;
+    /// ```
     pub fn with_tools<F>(mut self, config: F) -> Self
     where
         F: FnOnce(ToolsCapability) -> ToolsCapability,
@@ -449,7 +538,22 @@ impl McpOptions {
         self
     }
 
-    /// Configures resources capability
+    /// Declares the resources capability, configured by `config`.
+    ///
+    /// `config` takes the capability with every flag off and returns it changed. Registering a
+    /// resource or a resource template declares the capability with every flag off; this is for
+    /// turning one on.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_resources(|res| res
+    ///         .with_list_changed()
+    ///         .with_subscribe()));
+    /// # let _ = app;
+    /// ```
     pub fn with_resources<F>(mut self, config: F) -> Self
     where
         F: FnOnce(ResourcesCapability) -> ResourcesCapability,
@@ -458,7 +562,19 @@ impl McpOptions {
         self
     }
 
-    /// Configures prompts capability
+    /// Declares the prompts capability, configured by `config`.
+    ///
+    /// `config` takes the capability with every flag off and returns it changed. Registering a
+    /// prompt declares the capability with every flag off; this is for turning one on.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_prompts(|prompts| prompts.with_list_changed()));
+    /// # let _ = app;
+    /// ```
     pub fn with_prompts<F>(mut self, config: F) -> Self
     where
         F: FnOnce(PromptsCapability) -> PromptsCapability,
@@ -467,7 +583,18 @@ impl McpOptions {
         self
     }
 
-    /// Configures tasks capability
+    /// Declares the tasks capability, configured by `config`.
+    ///
+    /// `config` takes the capability with nothing declared and returns it changed.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_tasks(|tasks| tasks.with_all()));
+    /// # let _ = app;
+    /// ```
     #[cfg(all(feature = "tasks", feature = "legacy-spec"))]
     pub fn with_tasks<F>(mut self, config: F) -> Self
     where
@@ -480,10 +607,9 @@ impl McpOptions {
     /// Enables the Tasks extension.
     ///
     /// Under MCP 2026-07-28 tasks are an extension whose capability carries no
-    /// settings -- advertising it *is* the declaration -- so this takes no
-    /// configuration. It registers through
-    /// [`crate::app::extension::TasksExtension`], surfacing under
-    /// `capabilities.extensions["io.modelcontextprotocol/tasks"]`.
+    /// settings, so this takes no configuration. The server declares it under
+    /// `capabilities.extensions["io.modelcontextprotocol/tasks"]`, as
+    /// [`TasksExtension`](crate::app::extension::TasksExtension) does.
     ///
     /// # Examples
     ///
@@ -511,9 +637,8 @@ impl McpOptions {
     /// [`AppsExtension`](crate::app::extension::AppsExtension) directly through
     /// [`App::with_extension`](crate::App::with_extension).
     ///
-    /// MCP Apps contributes no methods of its own -- a UI is metadata on
-    /// ordinary tools and resources, and the `ui/*` traffic runs between the
-    /// host and the iframe, never reaching a server.
+    /// MCP Apps adds no methods to the server: a UI is metadata on ordinary
+    /// tools and resources.
     ///
     /// # Examples
     ///
@@ -547,15 +672,31 @@ impl McpOptions {
         self.tasks_capability = Some(capability);
     }
 
-    /// Specifies request timeout
+    /// Sets how long the server waits for the client to answer a request the server sends it,
+    /// such as an elicitation.
     ///
-    /// Default: 10 seconds
+    /// A request left unanswered that long fails with a timeout error.
+    ///
+    /// Default: 10 seconds.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::App;
+    /// use std::time::Duration;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_timeout(Duration::from_secs(30)));
+    /// # let _ = app;
+    /// ```
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.request_timeout = timeout;
         self
     }
 
-    /// Configures a `tracing_subscriber::reload::Handle` that allows changing the [`LoggingLevel`] at runtime
+    /// Sets the `tracing_subscriber` reload handle that a client's `logging/setLevel` request
+    /// changes the [`LoggingLevel`] through.
+    ///
+    /// Without one, `logging/setLevel` changes nothing.
     #[cfg_attr(
         feature = "legacy-spec",
         deprecated(
@@ -568,7 +709,11 @@ impl McpOptions {
         self
     }
 
-    /// Sets the [`LoggingLevel`]
+    /// Sets the [`LoggingLevel`] through the handle given to
+    /// [`with_logging`](Self::with_logging); without one it does nothing.
+    ///
+    /// # Errors
+    /// if the subscriber the handle belongs to has been dropped.
     #[cfg_attr(
         feature = "legacy-spec",
         deprecated(

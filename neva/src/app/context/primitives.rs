@@ -9,29 +9,28 @@
 use super::*;
 
 impl Context {
-    /// Finds a tool by `name`
+    /// Returns the tool named `name`, if this server serves one.
     #[deprecated(since = "0.7.0", note = "use `ctx.tools().find(name)`")]
     #[inline]
     pub async fn find_tool(&self, name: &str) -> Option<Tool> {
         self.tools().find(name).await
     }
 
-    /// Returns a list of tools by name.
+    /// Returns the tools named in `names` that this server serves.
     #[deprecated(since = "0.7.0", note = "use `ctx.tools().find_many(names)`")]
     #[inline]
     pub async fn find_tools(&self, names: impl IntoIterator<Item = &str>) -> Vec<Tool> {
         self.tools().find_many(names).await
     }
 
-    /// Initiates a tool call once a [`ToolUse`] request received from assistant
-    /// withing a sampling window.
+    /// Runs the tool a [`ToolUse`] names, one a model asked for within a sampling request.
     #[deprecated(since = "0.7.0", note = "use `ctx.tools().call(tool)`")]
     #[inline]
     pub async fn use_tool(&self, tool: ToolUse) -> ToolResult {
         self.tools().call(tool).await
     }
 
-    /// Initiates a parallel tool calls for multiple [`ToolUse`] requests.
+    /// Runs the tools several [`ToolUse`]s name, concurrently.
     #[deprecated(since = "0.7.0", note = "use `ctx.tools().call_all(tools)`")]
     #[inline]
     pub async fn use_tools<I>(&self, tools: I) -> Vec<ToolResult>
@@ -41,21 +40,21 @@ impl Context {
         self.tools().call_all(tools).await
     }
 
-    /// Adds a new tool and notifies clients
+    /// Adds `tool` to the server and tells subscribers the list changed.
     #[deprecated(since = "0.7.0", note = "use `ctx.tools().add(tool)`")]
     #[inline]
     pub async fn add_tool(&self, tool: Tool) -> Result<(), Error> {
         self.tools().add(tool).await
     }
 
-    /// Removes a tool and notifies clients
+    /// Removes the tool `name` and tells subscribers the list changed.
     #[deprecated(since = "0.7.0", note = "use `ctx.tools().remove(name)`")]
     #[inline]
     pub async fn remove_tool(&self, name: impl Into<String>) -> Result<Option<Tool>, Error> {
         self.tools().remove(name).await
     }
 
-    /// Gets the prompt by name
+    /// Renders the prompt `name` with `args`.
     #[deprecated(since = "0.7.0", note = "use `ctx.prompts().get(name, args)`")]
     #[inline]
     pub async fn prompt<N, Args>(&self, name: N, args: Args) -> Result<GetPromptResult, Error>
@@ -66,49 +65,49 @@ impl Context {
         self.prompts().get(name, args).await
     }
 
-    /// Adds a new prompt and notifies clients
+    /// Adds `prompt` to the server and tells subscribers the list changed.
     #[deprecated(since = "0.7.0", note = "use `ctx.prompts().add(prompt)`")]
     #[inline]
     pub async fn add_prompt(&self, prompt: Prompt) -> Result<(), Error> {
         self.prompts().add(prompt).await
     }
 
-    /// Removes a prompt and notifies clients
+    /// Removes the prompt `name` and tells subscribers the list changed.
     #[deprecated(since = "0.7.0", note = "use `ctx.prompts().remove(name)`")]
     #[inline]
     pub async fn remove_prompt(&self, name: impl Into<String>) -> Result<Option<Prompt>, Error> {
         self.prompts().remove(name).await
     }
 
-    /// Reads a resource content
+    /// Reads the contents of the resource at `uri`.
     #[deprecated(since = "0.7.0", note = "use `ctx.resources().read(uri)`")]
     #[inline]
     pub async fn resource(&self, uri: impl Into<Uri>) -> Result<ReadResourceResult, Error> {
         self.resources().read(uri).await
     }
 
-    /// Adds a new resource and notifies clients
+    /// Adds `res` to the server and tells subscribers the list changed.
     #[deprecated(since = "0.7.0", note = "use `ctx.resources().add(resource)`")]
     #[inline]
     pub async fn add_resource(&self, res: impl Into<Resource>) -> Result<(), Error> {
         self.resources().add(res).await
     }
 
-    /// Removes a resource and notifies clients
+    /// Removes the resource at `uri` and tells subscribers the list changed.
     #[deprecated(since = "0.7.0", note = "use `ctx.resources().remove(uri)`")]
     #[inline]
     pub async fn remove_resource(&self, uri: impl Into<Uri>) -> Result<Option<Resource>, Error> {
         self.resources().remove(uri).await
     }
 
-    /// Sends a notification that the resource with the `uri` has been updated
+    /// Tells the clients subscribed to the resource at `uri` that it changed.
     #[deprecated(since = "0.7.0", note = "use `ctx.resources().notify_updated(uri)`")]
     #[inline]
     pub async fn resource_updated(&self, uri: impl Into<Uri>) -> Result<(), Error> {
         self.resources().notify_updated(uri).await
     }
 
-    /// Adds a subscription to the resource with the [`Uri`]
+    /// Records a client's subscription to changes of the resource at `uri`.
     #[cfg(feature = "legacy-spec")]
     #[deprecated(since = "0.7.0", note = "use `ctx.resources().subscribe(uri)`")]
     #[inline]
@@ -116,7 +115,7 @@ impl Context {
         self.resources().subscribe(uri)
     }
 
-    /// Removes a subscription to the resource with the [`Uri`]
+    /// Drops a client's subscription to changes of the resource at `uri`.
     #[cfg(feature = "legacy-spec")]
     #[deprecated(since = "0.7.0", note = "use `ctx.resources().unsubscribe(uri)`")]
     #[inline]
@@ -124,7 +123,7 @@ impl Context {
         self.resources().unsubscribe(uri)
     }
 
-    /// Returns `true` if there is a subscription to changes of the resource with the [`Uri`]
+    /// Returns whether a client is subscribed to changes of the resource at `uri`.
     #[deprecated(since = "0.7.0", note = "use `ctx.resources().is_subscribed(uri)`")]
     #[inline]
     pub fn is_subscribed(&self, uri: &Uri) -> bool {

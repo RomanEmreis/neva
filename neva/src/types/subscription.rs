@@ -21,7 +21,7 @@ use crate::types::{IntoResponse, Response};
 /// id of the `subscriptions/listen` request that opened it.
 pub const SUBSCRIPTION_ID_KEY: &str = "io.modelcontextprotocol/subscriptionId";
 
-/// List of commands for subscriptions
+/// The JSON-RPC method names of subscriptions.
 pub mod commands {
     /// Command name that opens a long-lived notification subscription.
     pub const LISTEN: &str = "subscriptions/listen";

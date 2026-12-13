@@ -18,7 +18,7 @@ use crate::types::Uri;
 #[cfg(feature = "tasks")]
 use crate::types::{RelatedTaskMetadata, TaskMetadata};
 
-/// List of commands for Elicitation
+/// The JSON-RPC method names of elicitation.
 pub mod commands {
     /// Command name for creating a new elicitation request
     pub const CREATE: &str = "elicitation/create";
@@ -300,7 +300,7 @@ impl Default for RequestSchema {
 }
 
 impl Validator {
-    /// Creates a new [`Validator`]
+    /// Creates a validator for the fields of the form `params`.
     #[inline]
     pub fn new(params: ElicitRequestFormParams) -> Self {
         Self {
@@ -410,7 +410,22 @@ impl Validator {
 }
 
 impl ElicitRequestParams {
-    /// Creates a new form [`ElicitRequestParams`]
+    /// Creates a form elicitation showing the user `message`, with no field yet.
+    ///
+    /// The fields are added with [`with_required`](ElicitRequestFormParams::with_required),
+    /// [`with_prop`](ElicitRequestFormParams::with_prop) or
+    /// [`with_schema`](ElicitRequestFormParams::with_schema); `.into()` makes it an
+    /// [`ElicitRequestParams`].
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitRequestParams;
+    ///
+    /// let params: ElicitRequestParams = ElicitRequestParams::form("Where should we ship it?")
+    ///     .with_required("address", "string")
+    ///     .into();
+    /// assert!(params.as_form().is_some());
+    /// ```
     #[inline]
     pub fn form(message: impl Into<String>) -> ElicitRequestFormParams {
         ElicitRequestFormParams {
@@ -423,7 +438,21 @@ impl ElicitRequestParams {
         }
     }
 
-    /// Creates a new URL [`ElicitRequestParams`]
+    /// Creates a URL elicitation asking the user to open `url`, showing them `message`.
+    ///
+    /// For input that must not pass through the client, such as credentials or a payment.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitRequestParams;
+    ///
+    /// let params: ElicitRequestParams = ElicitRequestParams::url(
+    ///     "https://example.com/connect",
+    ///     "Connect your account to continue.",
+    /// )
+    /// .into();
+    /// assert!(params.as_url().is_some());
+    /// ```
     #[inline]
     pub fn url(url: impl Into<Uri>, message: impl Into<String>) -> ElicitRequestUrlParams {
         ElicitRequestUrlParams {
@@ -438,8 +467,7 @@ impl ElicitRequestParams {
         }
     }
 
-    /// Returns a reference to the underlying [`ElicitRequestFormParams`] if the request is a form,
-    /// otherwise returns `None`
+    /// Returns the form params if this is a form elicitation, and `None` otherwise.
     #[inline]
     pub fn as_form(&self) -> Option<&ElicitRequestFormParams> {
         match self {
@@ -448,8 +476,7 @@ impl ElicitRequestParams {
         }
     }
 
-    /// Returns a reference to the underlying [`ElicitRequestUrlParams`] if the request is a URL,
-    /// otherwise returns `None`
+    /// Returns the URL params if this is a URL elicitation, and `None` otherwise.
     #[inline]
     pub fn as_url(&self) -> Option<&ElicitRequestUrlParams> {
         match self {
@@ -458,8 +485,10 @@ impl ElicitRequestParams {
         }
     }
 
-    /// Converts the request into a form request.
-    /// Returns an error if the request is not a form request.
+    /// Returns the form params of a form elicitation.
+    ///
+    /// # Errors
+    /// if this is a URL elicitation.
     #[inline]
     pub fn into_form(self) -> Result<ElicitRequestFormParams, Error> {
         match self {
@@ -471,8 +500,10 @@ impl ElicitRequestParams {
         }
     }
 
-    /// Converts the request into a URL request.
-    /// Returns an error if the request is not a URL request.
+    /// Returns the URL params of a URL elicitation.
+    ///
+    /// # Errors
+    /// if this is a form elicitation.
     #[inline]
     pub fn into_url(self) -> Result<ElicitRequestUrlParams, Error> {
         match self {
@@ -484,7 +515,7 @@ impl ElicitRequestParams {
         }
     }
 
-    /// Sets the related task metadata
+    /// Marks the message as belonging to the task `task_id`.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn with_related_task(self, task_id: impl Into<String>) -> Self {
@@ -494,15 +525,14 @@ impl ElicitRequestParams {
         }
     }
 
-    /// Returns `true` if this is task-augmented request.
-    /// Otherwise, returns `false`.
+    /// Returns whether the request asks to run as a task.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn is_task_augmented(&self) -> bool {
         self.as_url().is_some_and(|p| p.task.is_some())
     }
 
-    /// Returns the [`RelatedTaskMetadata`] if it's specified
+    /// Returns the task the message belongs to, if it is marked with one.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn related_task(&self) -> Option<RelatedTaskMetadata> {
@@ -514,28 +544,70 @@ impl ElicitRequestParams {
 }
 
 impl ElicitRequestFormParams {
-    /// Adds a single optional property to the schema
+    /// Adds an optional field `prop` to the form, replacing a field of that name.
+    ///
+    /// `schema` is the field's type: a type name such as `"string"`, `"number"` or
+    /// `"boolean"`, or a [`Schema`].
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitRequestParams;
+    ///
+    /// let form = ElicitRequestParams::form("Tell us about yourself.")
+    ///     .with_prop("nickname", "string");
+    /// assert!(form.schema.properties.contains_key("nickname"));
+    /// ```
     #[inline]
     pub fn with_prop(mut self, prop: &str, schema: impl Into<Schema>) -> Self {
         self.schema = self.schema.with_prop(prop, schema);
         self
     }
 
-    /// Adds a single required property to the schema
+    /// Adds a required field `prop` to the form, replacing a field of that name.
+    ///
+    /// `schema` is the field's type: a type name such as `"string"`, `"number"` or
+    /// `"boolean"`, or a [`Schema`].
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitRequestParams;
+    ///
+    /// let form = ElicitRequestParams::form("Where should we ship it?")
+    ///     .with_required("address", "string");
+    /// assert_eq!(form.schema.required, Some(vec!["address".to_string()]));
+    /// ```
     #[inline]
     pub fn with_required(mut self, prop: &str, schema: impl Into<Schema>) -> Self {
         self.schema = self.schema.with_required(prop, schema);
         self
     }
 
-    /// Adds a schema from a type that implements [`Default`] and [`Serialize`]
+    /// Replaces the form's fields with the fields of `T`'s JSON Schema, required where `T`
+    /// requires them.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitRequestParams;
+    /// use schemars::JsonSchema;
+    ///
+    /// #[derive(JsonSchema)]
+    /// struct Shipping {
+    ///     address: String,
+    ///     express: bool,
+    /// }
+    ///
+    /// let form = ElicitRequestParams::form("Where should we ship it?")
+    ///     .with_schema::<Shipping>();
+    /// assert_eq!(form.schema.properties.len(), 2);
+    /// assert_eq!(form.schema.required.map(|fields| fields.len()), Some(2));
+    /// ```
     #[inline]
     pub fn with_schema<T: JsonSchema>(mut self) -> Self {
         self.schema = RequestSchema::of::<T>();
         self
     }
 
-    /// Sets the related task metadata
+    /// Marks the message as belonging to the task `task`.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn with_related_task(mut self, task: impl Into<RelatedTaskMetadata>) -> Self {
@@ -550,7 +622,7 @@ impl ElicitRequestFormParams {
         self
     }
 
-    /// Returns the [`RelatedTaskMetadata`] if it's specified
+    /// Returns the task the message belongs to, if it is marked with one.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn related_task(&self) -> Option<RelatedTaskMetadata> {
@@ -564,15 +636,23 @@ impl ElicitRequestFormParams {
 
 #[cfg(feature = "tasks")]
 impl ElicitRequestUrlParams {
-    /// Makes the request task-augmented with TTL.
+    /// Asks the client to run the request as a task, kept for `ttl` milliseconds.
     ///
-    /// Default: `None`
+    /// Default: not a task.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitRequestParams;
+    ///
+    /// let params = ElicitRequestParams::url("https://example.com/connect", "Connect your account")
+    ///     .with_ttl(Some(60_000));
+    /// ```
     pub fn with_ttl(mut self, ttl: Option<usize>) -> Self {
         self.task = Some(TaskMetadata { ttl });
         self
     }
 
-    /// Sets the related task metadata
+    /// Marks the message as belonging to the task `task`.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn with_related_task(mut self, task: impl Into<RelatedTaskMetadata>) -> Self {
@@ -587,7 +667,7 @@ impl ElicitRequestUrlParams {
         self
     }
 
-    /// Returns the [`RelatedTaskMetadata`] if it's specified
+    /// Returns the task the message belongs to, if it is marked with one.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn related_task(&self) -> Option<RelatedTaskMetadata> {
@@ -600,13 +680,30 @@ impl ElicitRequestUrlParams {
 }
 
 impl RequestSchema {
-    /// Creates a new [`RequestSchema`] without properties
+    /// Creates a schema with no field.
     #[inline]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Creates a new [`RequestSchema`] from a type that implements [`Default`] and [`Serialize`]
+    /// Creates a schema with the fields of `T`'s JSON Schema, required where `T` requires them:
+    /// an `Option` field is optional.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::RequestSchema;
+    /// use schemars::JsonSchema;
+    ///
+    /// #[derive(JsonSchema)]
+    /// struct Contact {
+    ///     email: String,
+    ///     phone: String,
+    /// }
+    ///
+    /// let schema = RequestSchema::of::<Contact>();
+    /// assert_eq!(schema.properties.len(), 2);
+    /// assert_eq!(schema.required.map(|fields| fields.len()), Some(2));
+    /// ```
     #[inline]
     pub fn of<T: JsonSchema>() -> Self {
         let mut schema = Self::default();
@@ -614,9 +711,7 @@ impl RequestSchema {
         let required = json_schema.get("required").and_then(|v| v.as_array());
         if let Some(props) = json_schema.get("properties").and_then(|v| v.as_object()) {
             for (field, def) in props {
-                let req = required
-                    .map(|arr| !arr.iter().any(|v| v == field))
-                    .unwrap_or(true);
+                let req = required.is_some_and(|arr| arr.iter().any(|v| v == field));
                 schema = if req {
                     schema.with_required(field, Schema::from(def))
                 } else {
@@ -627,14 +722,31 @@ impl RequestSchema {
         schema
     }
 
-    /// Creates a new [`RequestSchema`] with a single optional property
+    /// Adds an optional field `prop`, replacing a field of that name.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::RequestSchema;
+    ///
+    /// let schema = RequestSchema::new().with_prop("nickname", "string");
+    /// assert!(schema.properties.contains_key("nickname"));
+    /// assert!(schema.required.is_none());
+    /// ```
     #[inline]
     pub fn with_prop(mut self, prop: &str, schema: impl Into<Schema>) -> Self {
         self.properties.insert(prop.into(), schema.into());
         self
     }
 
-    /// Creates a new [`RequestSchema`] with a single required property
+    /// Adds a required field `prop`, replacing a field of that name.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::RequestSchema;
+    ///
+    /// let schema = RequestSchema::new().with_required("email", "string");
+    /// assert_eq!(schema.required, Some(vec!["email".to_string()]));
+    /// ```
     #[inline]
     pub fn with_required(mut self, prop: &str, schema: impl Into<Schema>) -> Self {
         self = self.with_prop(prop, schema);
@@ -644,7 +756,9 @@ impl RequestSchema {
 }
 
 impl ElicitResult {
-    /// Creates a new accepted [`ElicitResult`]
+    /// Creates a result saying the user accepted and submitted the elicitation.
+    ///
+    /// The submitted values are given with [`with_content`](Self::with_content).
     #[inline]
     pub fn accept() -> Self {
         Self {
@@ -654,7 +768,7 @@ impl ElicitResult {
         }
     }
 
-    /// Creates a new declined [`ElicitResult`]
+    /// Creates a result saying the user declined the elicitation.
     #[inline]
     pub fn decline() -> Self {
         Self {
@@ -664,7 +778,7 @@ impl ElicitResult {
         }
     }
 
-    /// Creates a new canceled [`ElicitResult`]
+    /// Creates a result saying the user dismissed the elicitation without choosing.
     #[inline]
     pub fn cancel() -> Self {
         Self {
@@ -674,14 +788,42 @@ impl ElicitResult {
         }
     }
 
-    /// Sets the content of the [`ElicitResult`]
+    /// Sets the values the user submitted.
+    ///
+    /// # Panics
+    /// if `content` cannot be serialized to JSON, such as a map with non-string keys.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitResult;
+    ///
+    /// let result = ElicitResult::accept()
+    ///     .with_content(serde_json::json!({ "address": "221B Baker Street" }));
+    /// assert!(result.is_accepted());
+    /// ```
     #[inline]
     pub fn with_content<T: Serialize>(mut self, content: T) -> Self {
         self.content = Some(serde_json::to_value(&content).unwrap());
         self
     }
 
-    /// Deserializes the content of the [`ElicitResult`]
+    /// Returns the submitted values as `T`, or `None` when there are none or they do not
+    /// deserialize into `T`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitResult;
+    ///
+    /// #[derive(serde::Serialize, serde::Deserialize)]
+    /// struct Shipping {
+    ///     address: String,
+    /// }
+    ///
+    /// let result = ElicitResult::accept()
+    ///     .with_content(Shipping { address: "221B Baker Street".into() });
+    /// let shipping: Option<Shipping> = result.content();
+    /// assert_eq!(shipping.map(|s| s.address).as_deref(), Some("221B Baker Street"));
+    /// ```
     #[inline]
     pub fn content<T: DeserializeOwned>(&self) -> Option<T> {
         self.content
@@ -689,23 +831,39 @@ impl ElicitResult {
             .and_then(|content| serde_json::from_value(content.clone()).ok())
     }
 
-    /// Returns _true_ if the [`ElicitResult`] is accepted
+    /// Returns whether the user accepted the elicitation.
     pub fn is_accepted(&self) -> bool {
         self.action == ElicitationAction::Accept
     }
 
-    /// Returns _true_ if the [`ElicitResult`] is canceled
+    /// Returns whether the user dismissed the elicitation.
     pub fn is_canceled(&self) -> bool {
         self.action == ElicitationAction::Cancel
     }
 
-    /// Returns _true_ if the [`ElicitResult`] is declined
+    /// Returns whether the user declined the elicitation.
     pub fn is_declined(&self) -> bool {
         self.action == ElicitationAction::Decline
     }
 
-    /// Maps the content of an accepted [`ElicitResult`] to a new value using the provided function.
-    /// If the result is not accepted, returns an error.
+    /// Returns `f` applied to the submitted values, read as `T`.
+    ///
+    /// # Errors
+    /// with [`InvalidRequest`](ErrorCode::InvalidRequest) if the user did not accept, and with
+    /// [`ParseError`](ErrorCode::ParseError) if the values do not deserialize into `T`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitResult;
+    ///
+    /// let result = ElicitResult::accept()
+    ///     .with_content(serde_json::json!({ "count": 3 }));
+    /// let doubled = result.map(|value: serde_json::Value| {
+    ///     value["count"].as_i64().unwrap_or(0) * 2
+    /// })?;
+    /// assert_eq!(doubled, 6);
+    /// # Ok::<(), neva::error::Error>(())
+    /// ```
     pub fn map<T, U, F>(&self, f: F) -> Result<U, Error>
     where
         T: DeserializeOwned,
@@ -723,8 +881,23 @@ impl ElicitResult {
         }
     }
 
-    /// Maps the error of a declined or canceled [`ElicitResult`] using the provided function.
-    /// If the result is accepted, returns Ok with the content.
+    /// Returns the submitted values as `T`, or the error `f` makes when the user did not
+    /// accept.
+    ///
+    /// # Errors
+    /// the error `f` returns if the user declined or dismissed the elicitation, and
+    /// [`ParseError`](ErrorCode::ParseError) if the values do not deserialize into `T`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::elicitation::ElicitResult;
+    /// use neva::error::{Error, ErrorCode};
+    ///
+    /// let result = ElicitResult::decline();
+    /// let answer = result
+    ///     .map_err::<String, _>(|| Error::new(ErrorCode::InvalidRequest, "declined"));
+    /// assert!(answer.is_err());
+    /// ```
     pub fn map_err<T, F>(&self, f: F) -> Result<T, Error>
     where
         T: DeserializeOwned,
@@ -738,7 +911,7 @@ impl ElicitResult {
         }
     }
 
-    /// Sets the related task metadata
+    /// Marks the message as belonging to the task `task`.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn with_related_task(mut self, task: impl Into<RelatedTaskMetadata>) -> Self {
@@ -753,7 +926,7 @@ impl ElicitResult {
         self
     }
 
-    /// Returns the [`RelatedTaskMetadata`] if it's specified
+    /// Returns the task the message belongs to, if it is marked with one.
     #[inline]
     #[cfg(feature = "tasks")]
     pub fn related_task(&self) -> Option<RelatedTaskMetadata> {
@@ -766,7 +939,7 @@ impl ElicitResult {
 }
 
 impl UrlElicitationRequiredError {
-    /// Creates a new [`UrlElicitationRequiredError`]
+    /// Creates the error data listing the URL elicitations the user must complete first.
     #[inline]
     pub fn new(elicitations: impl IntoIterator<Item = ElicitRequestUrlParams>) -> Self {
         Self {
@@ -774,7 +947,8 @@ impl UrlElicitationRequiredError {
         }
     }
 
-    /// Converts into JSONRPC error response
+    /// Returns the URL-elicitation-required error, with `message` and these elicitations as its
+    /// data.
     #[inline]
     pub fn to_error(self, message: impl Into<String>) -> Error {
         let err = match serde_json::to_value(self) {
@@ -795,7 +969,7 @@ impl UrlElicitationRequiredError {
 
 #[cfg(feature = "legacy-spec")]
 impl ElicitationCompleteParams {
-    /// Creates a new [`ElicitationCompleteParams`]
+    /// Creates the params of the notification that the URL elicitation `id` is complete.
     #[inline]
     pub fn new(id: impl Into<String>) -> Self {
         Self { id: id.into() }
@@ -855,6 +1029,42 @@ mod tests {
         name: String,
         age: u32,
         active: bool,
+    }
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Shipping {
+        address: String,
+        note: Option<String>,
+    }
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Preferences {
+        nickname: Option<String>,
+    }
+
+    #[test]
+    fn a_schema_of_a_type_requires_the_fields_the_type_requires() {
+        let schema = RequestSchema::of::<Shipping>();
+
+        assert_eq!(schema.properties.len(), 2);
+        assert_eq!(schema.required, Some(vec!["address".to_string()]));
+    }
+
+    #[test]
+    fn a_schema_of_a_type_with_only_optional_fields_requires_none() {
+        let schema = RequestSchema::of::<Preferences>();
+
+        assert!(schema.properties.contains_key("nickname"));
+        assert_eq!(schema.required, None);
+    }
+
+    #[test]
+    fn a_form_built_from_a_type_requires_the_fields_the_type_requires() {
+        let form = ElicitRequestParams::form("Where should we ship it?").with_schema::<Shipping>();
+
+        assert_eq!(form.schema.required, Some(vec!["address".to_string()]));
     }
 
     /// The union is spelled by its fields, not by a wrapper naming the variant:

@@ -193,26 +193,30 @@ pub(crate) enum HttpProto {
     Https,
 }
 
-/// Streamable HTTP server transport.
+/// The Streamable HTTP server transport, served by an [`HttpEngine`].
 ///
-/// Generic on a `Claims` type and an
-/// [`HttpEngine`].
-/// Under the default `http-server-volga` feature, type defaults make
-/// `HttpServer::new(addr)` resolve to
-/// `HttpServer<DefaultClaims, VolgaEngine>`; under `http-server-core`
-/// alone, type params must be supplied (e.g. via
-/// [`HttpServer::from_engine`](Self::from_engine)).
+/// `HttpServer::new` builds one on the Volga engine with `DefaultClaims`;
+/// [`HttpServer::from_engine`](Self::from_engine) takes another engine. It is handed to the
+/// server with [`McpOptions::set_http`](crate::app::options::McpOptions::set_http), or built
+/// in place with `McpOptions::with_http`.
 ///
-/// The engine is held in an `Option` purely so it can be `.take()`d out
-/// of `&mut self` during `start()` (which moves the engine into a spawned
-/// task). The `Option` is always `Some` between construction and the
-/// first `start()` call.
+/// # Example
+/// ```no_run
+/// # #[cfg(feature = "http-server-volga")] {
+/// use neva::App;
+/// use neva::transport::HttpServer;
+///
+/// let app = App::new()
+///     .with_options(|opt| opt.set_http(HttpServer::new("127.0.0.1:3000").with_endpoint("/mcp")));
+/// # }
+/// ```
 #[cfg(feature = "http-server")]
 pub struct HttpServer<C, E>
 where
     E: HttpEngine,
 {
     url: ServiceUrl,
+    /// `Some` from construction until `start` moves the engine into its task.
     engine: Option<E>,
     sse_buffer_capacity: usize,
     sse_live_queue_capacity: usize,
@@ -232,7 +236,20 @@ where
     _claims: std::marker::PhantomData<fn() -> C>,
 }
 
-/// Streamable HTTP client transport.
+/// The Streamable HTTP client transport.
+///
+/// Configured through [`McpOptions::with_http`](crate::client::options::McpOptions::with_http)
+/// of the client.
+///
+/// # Example
+/// ```no_run
+/// use neva::Client;
+///
+/// let client = Client::new()
+///     .with_options(|opt| opt.with_http(|http| http
+///         .bind("127.0.0.1:3000")
+///         .with_endpoint("/mcp")));
+/// ```
 #[cfg(feature = "http-client")]
 pub struct HttpClient {
     url: ServiceUrl,
@@ -500,17 +517,18 @@ impl<E> HttpServer<crate::auth::DefaultClaims, E>
 where
     E: HttpEngine,
 {
-    /// Creates a new [`HttpServer`] bound to `addr`, running the supplied
-    /// engine. This is the engine-agnostic constructor -- use it when
-    /// plugging in a non-default engine.
+    /// Creates a server bound to `addr` with the endpoint `/mcp`, served by `engine`.
     ///
-    /// Returns `HttpServer<DefaultClaims, E>`. For a custom claims type,
-    /// construct via the generic [`Self::with_engine`] swap on an existing
-    /// server.
+    /// For an engine other than Volga's. The server reads `DefaultClaims`; another claims
+    /// type comes with [`with_engine`](HttpServer::with_engine) on an existing server.
     ///
     /// # Example
-    /// ```rust,ignore
-    /// let server = HttpServer::from_engine("127.0.0.1:3000", MyAxumEngine::new());
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::transport::{HttpServer, http::VolgaEngine};
+    ///
+    /// let server = HttpServer::from_engine("127.0.0.1:3000", VolgaEngine::default());
+    /// # }
     /// ```
     pub fn from_engine(addr: impl AsRef<str>, engine: E) -> Self {
         let url = ServiceUrl::new(HttpProto::Http, addr.as_ref(), DEFAULT_MCP_ENDPOINT);
@@ -554,20 +572,33 @@ where
     /// server starts. Write `127.0.0.1` or `localhost` to get the check.
     ///
     /// # Example
-    /// ```rust,ignore
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
     /// use neva::App;
     ///
     /// let app = App::new()
     ///     .with_options(|opt| opt.with_http(|http| http.bind("[::1]:3000")));
+    /// # }
     /// ```
     pub fn bind(mut self, addr: impl AsRef<str>) -> Self {
         self.url.set_addr(addr.as_ref());
         self
     }
 
-    /// Sets the MCP endpoint
+    /// Sets the path the server answers MCP requests on.
     ///
-    /// Default: `/mcp`
+    /// Default: `/mcp`.
+    ///
+    /// # Example
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_endpoint("/api/mcp")));
+    /// # }
+    /// ```
     pub fn with_endpoint(mut self, prefix: impl AsRef<str>) -> Self {
         self.url.set_endpoint(prefix.as_ref());
         self
@@ -614,11 +645,15 @@ where
     /// is no rebinding without a name.
     ///
     /// # Example
-    /// ```rust,ignore
-    /// use neva::transport::http::HttpServer;
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
     ///
-    /// let server = HttpServer::new("0.0.0.0:3000")
-    ///     .with_allowed_origins(["https://mcp.example.com", "https://app.example.com"]);
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .bind("0.0.0.0:3000")
+    ///         .with_allowed_origins(["https://mcp.example.com", "https://app.example.com"])));
+    /// # }
     /// ```
     pub fn with_allowed_origins<I, S>(mut self, hosts: I) -> Self
     where
@@ -641,19 +676,35 @@ where
     /// since that rejection is the protection working.
     ///
     /// # Example
-    /// ```rust,ignore
-    /// use neva::transport::http::HttpServer;
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
     ///
     /// // A tunnel terminates the browser-facing name and forwards here.
-    /// let server = HttpServer::new("127.0.0.1:3000").allow_any_origin();
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http.allow_any_origin()));
+    /// # }
     /// ```
     pub fn allow_any_origin(mut self) -> Self {
         self.origin_policy = Some(core::origin::OriginPolicy::Any);
         self
     }
 
-    /// Swap the HTTP engine. Engine-specific config (auth, TLS) does not
-    /// carry over -- the new engine starts with its own defaults.
+    /// Replaces the engine that serves the server with `engine`.
+    ///
+    /// The address, endpoint, SSE settings, origin policy and OAuth metadata carry over.
+    /// What was configured on the old engine - auth, TLS, a listener - does not: the new
+    /// engine starts with its own defaults.
+    ///
+    /// # Example
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::transport::{HttpServer, http::VolgaEngine};
+    ///
+    /// let server = HttpServer::new("127.0.0.1:3000")
+    ///     .with_engine(VolgaEngine::default());
+    /// # }
+    /// ```
     pub fn with_engine<E2>(self, engine: E2) -> HttpServer<C, E2>
     where
         E2: HttpEngine,
@@ -682,32 +733,47 @@ where
         }
     }
 
-    /// Sets the SSE event buffer capacity per stream for Last-Event-ID replay.
+    /// Sets how many events each SSE stream keeps for a client that reconnects with
+    /// `Last-Event-ID`.
     ///
-    /// Defaults to `64`. Pass `0` to disable buffering.
+    /// Events older than that are not replayed. `0` keeps none.
+    ///
+    /// Default: `64`.
     ///
     /// # Example
-    /// ```rust,ignore
-    /// HttpServer::new("127.0.0.1:3000")
-    ///     .with_endpoint("/mcp")
-    ///     .with_sse_buffer(256)
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_sse_buffer(256)));
+    /// # }
     /// ```
     pub fn with_sse_buffer(mut self, capacity: usize) -> Self {
         self.sse_buffer_capacity = capacity;
         self
     }
 
-    /// Sets the live SSE queue capacity per active connection for tracked MCP events.
+    /// Sets how many events may wait to be written to one live SSE connection.
     ///
-    /// Defaults to `256`.
-    /// When the queue fills, the live connection is disconnected and recent
-    /// events remain available through the replay buffer configured by
-    /// [`HttpServer::with_sse_buffer`].
+    /// When the queue fills, the connection is closed; the client reconnects and gets the
+    /// events it missed from the buffer set with [`with_sse_buffer`](Self::with_sse_buffer).
+    ///
+    /// Default: `256`.
+    ///
+    /// # Panics
+    /// if `capacity` is `0`.
     ///
     /// # Example
-    /// ```rust,ignore
-    /// HttpServer::new("127.0.0.1:3000")
-    ///     .with_sse_live_queue(512)
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_sse_live_queue(512)));
+    /// # }
     /// ```
     pub fn with_sse_live_queue(mut self, capacity: usize) -> Self {
         assert!(
@@ -718,15 +784,24 @@ where
         self
     }
 
-    /// Sets the live SSE queue capacity per active connection for ephemeral log events.
+    /// Sets how many log notifications may wait to be written to one live SSE connection.
     ///
-    /// Defaults to `256`.
-    /// When the queue fills, new log notifications are dropped.
+    /// When the queue fills, further log notifications are dropped; they are not replayed.
+    ///
+    /// Default: `256`.
+    ///
+    /// # Panics
+    /// if `capacity` is `0`.
     ///
     /// # Example
-    /// ```rust,ignore
-    /// HttpServer::new("127.0.0.1:3000")
-    ///     .with_sse_log_queue(128)
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_sse_log_queue(128)));
+    /// # }
     /// ```
     pub fn with_sse_log_queue(mut self, capacity: usize) -> Self {
         assert!(
@@ -737,16 +812,24 @@ where
         self
     }
 
-    /// Sets how often stale SSE sessions are scanned for eviction.
+    /// Sets how often the server looks for disconnected SSE sessions past their TTL and drops
+    /// them.
     ///
-    /// Defaults to `300s`.
+    /// Default: 300 seconds.
+    ///
+    /// # Panics
+    /// if `interval` is zero.
     ///
     /// # Example
-    /// ```rust,ignore
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
     /// use std::time::Duration;
     ///
-    /// HttpServer::new("127.0.0.1:3000")
-    ///     .with_sse_cleanup_interval(Duration::from_secs(60))
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_sse_cleanup_interval(Duration::from_secs(60))));
+    /// # }
     /// ```
     pub fn with_sse_cleanup_interval(mut self, interval: Duration) -> Self {
         assert!(
@@ -757,16 +840,25 @@ where
         self
     }
 
-    /// Sets the inactivity TTL for disconnected SSE sessions before eviction.
+    /// Sets how long a disconnected SSE session is kept for its client to reconnect to.
     ///
-    /// Defaults to `1800s`.
+    /// A session dropped after that cannot be resumed, and its events are gone.
+    ///
+    /// Default: 1800 seconds.
+    ///
+    /// # Panics
+    /// if `ttl` is zero.
     ///
     /// # Example
-    /// ```rust,ignore
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
     /// use std::time::Duration;
     ///
-    /// HttpServer::new("127.0.0.1:3000")
-    ///     .with_sse_session_ttl(Duration::from_secs(7200))
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_sse_session_ttl(Duration::from_secs(7200))));
+    /// # }
     /// ```
     pub fn with_sse_session_ttl(mut self, ttl: Duration) -> Self {
         assert!(!ttl.is_zero(), "SSE session TTL must be greater than 0");
@@ -774,24 +866,28 @@ where
         self
     }
 
-    /// Configures the OAuth Protected Resource Metadata document
-    /// (RFC 9728) advertised by this server. Engine-neutral: the resolved
-    /// document reaches the engine through
-    /// [`HttpContext::oauth_metadata_path`] and the
-    /// [`handlers::handle_oauth_metadata`] /
-    /// [`handlers::handle_unauthorized`] helpers.
+    /// Configures the OAuth Protected Resource Metadata document (RFC 9728) the server
+    /// publishes, and names it in the `401` challenge.
     ///
-    /// The resource identifier defaults to this server's own URL; override
-    /// it with
-    /// [`OAuthResourceOptions::with_resource`](core::oauth::OAuthResourceOptions::with_resource)
-    /// when running behind a reverse proxy.
+    /// `config` takes the defaults and returns them changed. The resource identifier defaults
+    /// to the server's own URL; behind a reverse proxy, set the public one with
+    /// [`OAuthResourceOptions::with_resource`](core::oauth::OAuthResourceOptions::with_resource).
+    /// A resource identifier that is not a valid URL fails the server's start.
+    ///
+    /// An engine other than Volga's serves the document through
+    /// [`handlers::handle_oauth_metadata`] and [`handlers::handle_unauthorized`].
     ///
     /// # Example
-    /// ```rust,ignore
-    /// HttpServer::new("127.0.0.1:3000")
-    ///     .with_oauth_metadata(|oauth| oauth
-    ///         .with_authorization_servers(["https://auth.example.com"])
-    ///         .with_scopes(["mcp:tools"]))
+    /// ```no_run
+    /// # #[cfg(feature = "http-server-volga")] {
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_oauth_metadata(|oauth| oauth
+    ///             .with_authorization_servers(["https://auth.example.com"])
+    ///             .with_scopes(["mcp:tools"]))));
+    /// # }
     /// ```
     #[cfg(feature = "server-oauth")]
     pub fn with_oauth_metadata<F>(mut self, config: F) -> Self
@@ -846,14 +942,15 @@ where
 
 #[cfg(feature = "http-server-volga")]
 impl HttpServer<server::DefaultClaims, VolgaEngine> {
-    /// Creates a new `HttpServer` bound to the given address, using the
-    /// default Volga engine.
+    /// Creates a server bound to `addr` with the endpoint `/mcp`, served by the Volga engine.
     ///
     /// # Example
-    /// ```rust,ignore
-    /// use neva::transport::http::HttpServer;
+    /// ```no_run
+    /// use neva::App;
+    /// use neva::transport::HttpServer;
     ///
-    /// let _ = HttpServer::new("127.0.0.1:3000");
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.set_http(HttpServer::new("127.0.0.1:3000")));
     /// ```
     pub fn new(addr: impl AsRef<str>) -> Self {
         let url = ServiceUrl::new(HttpProto::Http, addr.as_ref(), DEFAULT_MCP_ENDPOINT);
@@ -875,7 +972,23 @@ impl HttpServer<server::DefaultClaims, VolgaEngine> {
         }
     }
 
-    /// Configures authentication and authorization (Volga-specific).
+    /// Turns on bearer-token authentication, configured by `config` (Volga engine).
+    ///
+    /// `config` takes the defaults and returns them changed. A request without a valid token
+    /// is answered with `401 Unauthorized`. With an OAuth issuer configured and no
+    /// [`with_oauth_metadata`](Self::with_oauth_metadata), the server publishes metadata
+    /// naming that issuer.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_auth(|auth| auth
+    ///             .set_decoding_key(b"a-secret-of-at-least-32-bytes!!!")
+    ///             .with_aud(["my-mcp-server"]))));
+    /// ```
     pub fn with_auth<F>(mut self, config: F) -> Self
     where
         F: FnOnce(server::AuthConfig) -> server::AuthConfig,
@@ -902,7 +1015,21 @@ impl HttpServer<server::DefaultClaims, VolgaEngine> {
         self
     }
 
-    /// Configures TLS (Volga-specific).
+    /// Turns on TLS, configured by `config` (Volga engine), and makes the server's URL
+    /// `https`.
+    ///
+    /// `config` takes the defaults and returns them changed.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_tls(|tls| tls
+    ///             .with_cert_path("certs/cert.pem")
+    ///             .with_key_path("certs/key.pem"))));
+    /// ```
     #[cfg(feature = "server-tls")]
     pub fn with_tls<F>(mut self, config: F) -> Self
     where
@@ -971,7 +1098,7 @@ impl HttpClient {
     /// literal is bracketed (`[::1]:3000`).
     ///
     /// # Example
-    /// ```rust,ignore
+    /// ```no_run
     /// use neva::Client;
     ///
     /// let client = Client::new()
@@ -982,15 +1109,36 @@ impl HttpClient {
         self
     }
 
-    /// Sets the MCP endpoint
+    /// Sets the path the client sends MCP requests to.
     ///
-    /// Default: `/mcp`
+    /// Default: `/mcp`.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http.with_endpoint("/api/mcp")));
+    /// ```
     pub fn with_endpoint(mut self, prefix: impl AsRef<str>) -> Self {
         self.url.set_endpoint(prefix.as_ref());
         self
     }
 
-    /// Sets the TLS config for this MCP client
+    /// Turns on TLS, configured by `config`, and makes the URL the client calls `https`.
+    ///
+    /// `config` takes the defaults - the system's root certificates, no client certificate,
+    /// certificates verified - and returns them changed. A certificate file that cannot be
+    /// read fails [`Client::connect`](crate::Client::connect).
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http
+    ///         .with_tls(|tls| tls.with_ca("certs/ca.pem"))));
+    /// ```
     #[cfg(feature = "client-tls")]
     pub fn with_tls<F>(mut self, config: F) -> Self
     where
@@ -1026,9 +1174,17 @@ impl HttpClient {
         self.peer_mode = peer_mode;
     }
 
-    /// Set the bearer token for requests
+    /// Sets the bearer token sent in the `Authorization` header of every request.
     ///
-    ///Default: `None`
+    /// Default: none. An OAuth configuration set with `with_oauth` takes precedence.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::Client;
+    ///
+    /// let client = Client::new()
+    ///     .with_options(|opt| opt.with_http(|http| http.with_auth("my-access-token")));
+    /// ```
     pub fn with_auth(mut self, access_token: impl Into<String>) -> Self {
         self.access_token = Some(access_token.into().into_bytes().into_boxed_slice());
         self

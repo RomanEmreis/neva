@@ -1,4 +1,13 @@
-//! Types and utilities for dependency injection
+//! Dependency injection: services registered on the [`App`](crate::App) and taken by
+//! handlers.
+//!
+//! A service is registered with one of three lifetimes:
+//! - singleton: one instance for the whole server;
+//! - scoped: one instance per request, shared by everything that request runs;
+//! - transient: a new instance every time it is taken.
+//!
+//! A handler takes one as a [`Dc<T>`](Dc) argument, or through
+//! [`Context::resolve`](crate::Context::resolve).
 
 use super::error::{Error, ErrorCode};
 pub use volga_di::{Container, ContainerBuilder, GenericFactory, Inject};
@@ -20,7 +29,8 @@ impl From<DiError> for Error {
 
 #[cfg(feature = "server")]
 impl super::App {
-    /// Registers singleton service
+    /// Registers `instance` as a singleton: every request that takes a `T` gets this one
+    /// instance.
     ///
     /// # Example
     /// ```no_run
@@ -38,7 +48,8 @@ impl super::App {
         self
     }
 
-    /// Registers scoped service
+    /// Registers `T` as a scoped service: built with [`Inject::inject`] the first time a request
+    /// takes it, and shared by everything that request runs.
     ///
     /// # Example
     /// ```no_run
@@ -61,10 +72,10 @@ impl super::App {
         self
     }
 
-    /// Registers scoped service that required to be resolved via factory
+    /// Registers a scoped service built by `factory`: called the first time a request takes a
+    /// `T`, and its result shared by everything that request runs.
     ///
-    /// > **Note:** Provided factory function will be called once per scope
-    /// > and the result will be available and reused per this scope lifetime.
+    /// The factory's arguments are services resolved from the container.
     ///
     /// # Example
     /// ```no_run
@@ -92,10 +103,8 @@ impl super::App {
         self
     }
 
-    /// Registers scoped service that required to be resolved as [`Default`]
-    ///
-    /// > **Note:** the [`Default::default`] method will be called once per scope
-    /// > and the result will be available and reused per this scope lifetime.
+    /// Registers `T` as a scoped service built with [`Default::default`]: the first time a
+    /// request takes it, and shared by everything that request runs.
     ///
     /// # Example
     /// ```no_run
@@ -115,7 +124,8 @@ impl super::App {
         self
     }
 
-    /// Registers transient service
+    /// Registers `T` as a transient service: built with [`Inject::inject`] every time it is
+    /// taken.
     ///
     /// # Example
     /// ```no_run
@@ -138,10 +148,9 @@ impl super::App {
         self
     }
 
-    /// Registers transient service that required to be resolved via factory
+    /// Registers a transient service built by `factory`, called every time a `T` is taken.
     ///
-    /// > **Note:** Provided factory function will be called
-    /// > every time once this service is requested.
+    /// The factory's arguments are services resolved from the container.
     ///
     /// # Example
     /// ```no_run
@@ -169,10 +178,8 @@ impl super::App {
         self
     }
 
-    /// Registers transient service that required to be resolved as [`Default`]
-    ///
-    /// > **Note:** the [`Default::default`] method will be called
-    /// > every time once this service is requested.
+    /// Registers `T` as a transient service built with [`Default::default`] every time it is
+    /// taken.
     ///
     /// # Example
     /// ```no_run

@@ -682,19 +682,19 @@ impl From<MessageEnvelope> for Message {
 }
 
 impl Message {
-    /// Returns `true` is the current message is [`Request`]
+    /// Returns whether the message is a [`Request`]
     #[inline]
     pub fn is_request(&self) -> bool {
         matches!(self, Message::Request(_))
     }
 
-    /// Returns `true` is the current message is [`Response`]
+    /// Returns whether the message is a [`Response`]
     #[inline]
     pub fn is_response(&self) -> bool {
         matches!(self, Message::Response(_))
     }
 
-    /// Returns `true` is the current message is [`Notification`]
+    /// Returns whether the message is a [`Notification`]
     #[inline]
     pub fn is_notification(&self) -> bool {
         matches!(self, Message::Notification(_))
@@ -778,25 +778,61 @@ impl Message {
 }
 
 impl Annotations {
-    /// Deserializes a new [`Annotations`] from a JSON string
+    /// Parses annotations from a JSON string.
+    ///
+    /// # Panics
+    /// if `json` is not valid JSON or does not describe annotations.
     #[inline]
     pub fn from_json_str(json: &str) -> Self {
         serde_json::from_str(json).expect("Annotations: Incorrect JSON string provided")
     }
 
-    /// Adds audience
+    /// Adds `role` to the intended audience of the object, after the roles already added.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Annotations, Role};
+    ///
+    /// let annotations = Annotations::default()
+    ///     .with_audience(Role::User)
+    ///     .with_audience(Role::Assistant);
+    /// let json = serde_json::to_value(&annotations).unwrap();
+    /// assert_eq!(json["audience"], serde_json::json!(["user", "assistant"]));
+    /// ```
     pub fn with_audience<T: Into<Role>>(mut self, role: T) -> Self {
         self.audience.push(role.into());
         self
     }
 
-    /// Sets the priority
+    /// Sets how important the object is, from `0.0` (entirely optional) to `1.0`
+    /// (effectively required).
+    ///
+    /// Default: `0.0`.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Annotations;
+    ///
+    /// let annotations = Annotations::default().with_priority(0.9);
+    /// let json = serde_json::to_value(&annotations).unwrap();
+    /// assert_eq!(json["priority"].as_f64().map(|p| p as f32), Some(0.9));
+    /// ```
     pub fn with_priority(mut self, priority: f32) -> Self {
         self.priority = priority;
         self
     }
 
-    /// Sets the moment the object was last modified
+    /// Sets the moment the object was last modified.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::Annotations;
+    /// use chrono::Utc;
+    ///
+    /// let annotations = Annotations::default().with_last_modified(Utc::now());
+    /// let json = serde_json::to_value(&annotations).unwrap();
+    /// assert!(json["lastModified"].is_string());
+    /// ```
     pub fn with_last_modified(mut self, last_modified: DateTime<Utc>) -> Self {
         self.last_modified = Some(last_modified);
         self
@@ -804,7 +840,16 @@ impl Annotations {
 }
 
 impl Implementation {
-    /// Specifies icons
+    /// Sets the icons a client may show for the implementation, replacing any set before.
+    ///
+    /// # Example
+    /// ```
+    /// use neva::types::{Icon, Implementation};
+    ///
+    /// let info = Implementation::default()
+    ///     .with_icons([Icon::new("https://example.com/logo.png")]);
+    /// assert_eq!(info.icons.map(|icons| icons.len()), Some(1));
+    /// ```
     #[inline]
     pub fn with_icons(mut self, icons: impl IntoIterator<Item = Icon>) -> Self {
         self.icons = Some(icons.into_iter().collect());

@@ -1,4 +1,4 @@
-//! Represents an MCP application
+//! The MCP server: [`App`] and the types it is configured with.
 
 use self::{
     context::{Context, ServerRuntime},
@@ -93,7 +93,27 @@ const DEFAULT_PAGE_SIZE: usize = 10;
 
 type RequestHandlers = HashMap<String, RequestHandler<Response>>;
 
-/// Represents an MCP server application
+/// An MCP server: the tools, prompts and resources it serves, and the transport it serves
+/// them on.
+///
+/// Built with [`App::new`], configured with the `with_*` and `map_*` methods, and started with
+/// [`App::run`] or [`App::run_blocking`].
+///
+/// # Example
+/// ```no_run
+/// use neva::App;
+///
+/// # #[tokio::main]
+/// # async fn main() {
+/// let mut app = App::new()
+///     .with_options(|opt| opt.with_name("weather").with_stdio());
+///
+/// app.map_tool("forecast", |city: String| async move { format!("Sunny in {city}") })
+///     .with_arg_names(["city"]);
+///
+/// app.run().await;
+/// # }
+/// ```
 pub struct App {
     /// Whether to print the startup greeting banner
     greeting: bool,
@@ -139,7 +159,25 @@ impl Default for App {
 }
 
 impl App {
-    /// Initializes a new MCP app
+    /// Creates a server with the protocol's built-in requests handled and nothing to serve yet.
+    ///
+    /// It starts with no tools, prompts or resources and no transport, and prints the greeting
+    /// banner in debug builds only (see [`with_greeting`](Self::with_greeting)). The transport
+    /// is chosen with [`with_options`](Self::with_options); a server run without one logs an
+    /// error and returns.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() {
+    /// let app = App::new()
+    ///     .with_options(|opt| opt.with_stdio());
+    ///
+    /// app.run().await;
+    /// # }
+    /// ```
     pub fn new() -> Self {
         let mut app = Self {
             greeting: cfg!(debug_assertions),
@@ -222,14 +260,14 @@ impl App {
         app
     }
 
-    /// Starts the [`App`] with its own Tokio runtime.
+    /// Runs the server on a multi-threaded Tokio runtime of its own, blocking the calling thread
+    /// until the server stops.
     ///
-    /// This method is intended for simple use cases where you don't already have a Tokio runtime setup.
-    /// Internally, it creates and runs a multi-threaded Tokio runtime to execute the application.
+    /// For a program that has no Tokio runtime; one that has uses [`App::run`] instead. If the
+    /// runtime cannot be built, the error is logged and the method returns.
     ///
-    /// **Note:** This method **must not** be called from within an existing Tokio runtime
-    /// (e.g., inside an `#[tokio::main]` async function), or it will panic.
-    /// If you are already using Tokio in your application, use [`App::run`] instead.
+    /// # Panics
+    /// if it is called from inside a Tokio runtime, such as an `#[tokio::main]` function.
     ///
     /// # Example
     /// ```no_run
@@ -372,7 +410,7 @@ answered, bounded by [`with_shutdown_drain`](Self::with_shutdown_drain)."
         }
     }
 
-    /// Run the MCP server
+    /// Runs the server until it stops.
     ///
     /// Returns once the server has stopped -- on an OS signal, on a
     /// [`ShutdownHandle`], on a transport that failed under it, or, over stdio,
@@ -844,8 +882,7 @@ requests read before stdin closed to be answered, are bounded by
     ///
     /// Set it to whatever names this service and nothing else -- its canonical
     /// resource URI, the value `OAuthResourceOptions::with_resource` carries,
-    /// is the natural one (link omitted: that type needs the `server-oauth`
-    /// feature). It has to be **identical on every instance of the same
+    /// is the natural one. It has to be **identical on every instance of the same
     /// service**, since a retry may land on any of them; a value that varies
     /// per instance rejects every retry that moves.
     ///
@@ -853,14 +890,10 @@ requests read before stdin closed to be answered, are bounded by
     /// carrying one is refused just as firmly, so the guard cannot be shed by
     /// omitting it.
     ///
-    /// An audience-bound state is also sealed under its own wire version, which
-    /// a binary predating this option refuses outright. Without that, such a
-    /// binary would decrypt the state, ignore the field it does not know, and
-    /// run the round -- so the binding would be worth nothing against exactly
-    /// the service that has not been upgraded yet. The cost is that states in
-    /// flight when the option is turned on are rejected; they lapse within the
-    /// `requestState` TTL (5 minutes), and the client's next round mints one
-    /// under the new binding.
+    /// An audience-bound state is sealed under a wire version that a binary
+    /// predating this option refuses. States in flight when the option is turned
+    /// on are rejected too; they lapse within the `requestState` TTL (5 minutes),
+    /// and the client's next round mints one under the new binding.
     ///
     /// # Example
     /// ```no_run
@@ -878,9 +911,10 @@ requests read before stdin closed to be answered, are bounded by
         self
     }
 
-    /// Sets the maximum encoded `requestState` size (bytes). When a round-trip
-    /// would emit a larger blob, the server returns an error result instead
-    /// (MCP 2026-07-28).
+    /// Sets the maximum encoded `requestState` size in bytes (MCP 2026-07-28).
+    ///
+    /// A round that would emit a larger state is answered with an error result
+    /// instead.
     ///
     /// Defaults to 8 KiB. Lower it to push handlers toward [`crate::Context::once`]
     /// (key-only) over [`crate::Context::memo`] (serialized value); raise it for
@@ -1010,7 +1044,10 @@ requests read before stdin closed to be answered, are bounded by
         self
     }
 
-    /// Enable the greeting banner on startup (forced on, even in release builds).
+    /// Turns the greeting banner on, in release builds too.
+    ///
+    /// The banner is printed when the server starts and lists the transport, tools, prompts
+    /// and resources. By default it is on in debug builds and off in release builds.
     ///
     /// # Example
     /// ```no_run
@@ -1025,7 +1062,7 @@ requests read before stdin closed to be answered, are bounded by
         self
     }
 
-    /// Suppress the greeting banner on startup.
+    /// Turns the greeting banner off, in debug builds too.
     ///
     /// # Example
     /// ```no_run
@@ -1040,7 +1077,23 @@ requests read before stdin closed to be answered, are bounded by
         self
     }
 
-    /// Configure MCP server options
+    /// Configures the server's [`McpOptions`]: its transport, name and version, instructions,
+    /// capabilities and timeouts.
+    ///
+    /// `config` takes the current options and returns them changed, so several calls add up.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    /// use std::time::Duration;
+    ///
+    /// let app = App::new()
+    ///     .with_options(|opt| opt
+    ///         .with_name("weather")
+    ///         .with_version("1.0.0")
+    ///         .with_instructions("Ask for the forecast of a city.")
+    ///         .with_timeout(Duration::from_secs(30)));
+    /// ```
     pub fn with_options<F>(mut self, config: F) -> Self
     where
         F: FnOnce(McpOptions) -> McpOptions,
@@ -1049,7 +1102,10 @@ requests read before stdin closed to be answered, are bounded by
         self
     }
 
-    /// Maps an MCP client request to a specific function
+    /// Registers `handler` for the JSON-RPC method `name`.
+    ///
+    /// It replaces the handler already registered for that method, a built-in one included. A
+    /// request for a method nothing handles is answered with a "method not found" error.
     ///
     /// The handler may return its value directly instead of a future -- any
     /// [`IntoResponse`] will do; see [`crate::marker::Immediate`].
@@ -1166,8 +1222,12 @@ requests read before stdin closed to be answered, are bounded by
             .collect()
     }
 
-    /// Maps an MCP tool call request to a specific function and returns a mutable reference to the
-    /// [`Tool`] for further configuration
+    /// Registers a tool named `name` that `tools/call` runs `handler` for, and returns the
+    /// [`Tool`] for further configuration.
+    ///
+    /// The tool is listed by `tools/list` and the server declares the tools capability. A second
+    /// tool with a name already registered is ignored: the first one and its handler stay, and
+    /// that is the [`Tool`] returned.
     ///
     /// # Argument names
     ///
@@ -1235,7 +1295,25 @@ requests read before stdin closed to be answered, are bounded by
         self.options.add_tool(Tool::new(name, handler))
     }
 
-    /// Adds a known resource
+    /// Adds a resource with a fixed `uri` to the list `resources/list` answers with, and returns
+    /// it for further configuration.
+    ///
+    /// The server declares the resources capability. Reading the resource is up to a template
+    /// registered with [`map_resource`](Self::map_resource) that matches `uri`; a resource added
+    /// twice under one `uri` keeps the first.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    ///
+    /// let mut app = App::new();
+    ///
+    /// app.add_resource("res://readme", "readme");
+    ///
+    /// app.map_resource("res://{name}", "read_resource", |name: String| async move {
+    ///     (format!("res://{name}"), format!("Resource: {name} content"))
+    /// });
+    /// ```
     pub fn add_resource<U: Into<Uri>, S: Into<String>>(
         &mut self,
         uri: U,
@@ -1305,7 +1383,12 @@ requests read before stdin closed to be answered, are bounded by
         self.options.add_ui_resource(resource)
     }
 
-    /// Maps an MCP resource read request to a specific function
+    /// Registers a resource template: `resources/read` for a URI that matches `uri` runs `handler`
+    /// with the template's variables.
+    ///
+    /// The template is listed by `resources/templates/list` and returned for further
+    /// configuration, and the server declares the resources capability. A read that no template
+    /// matches is answered with a resource-not-found error naming the URI.
     ///
     /// The handler may be asynchronous or synchronous, exactly as for
     /// [`Self::map_tool`]; see [`ReadResourceHandler`].
@@ -1399,7 +1482,12 @@ requests read before stdin closed to be answered, are bounded by
         template
     }
 
-    /// Maps an MCP get a prompt request to a specific function
+    /// Registers a prompt named `name` that `prompts/get` runs `handler` for, and returns the
+    /// [`Prompt`] for further configuration.
+    ///
+    /// The prompt is listed by `prompts/list` and the server declares the prompts capability. A
+    /// second prompt with a name already registered is ignored: the first one and its handler
+    /// stay, and that is the [`Prompt`] returned.
     ///
     /// # Argument names
     ///
@@ -1439,7 +1527,12 @@ requests read before stdin closed to be answered, are bounded by
         self.options.add_prompt(Prompt::new(name, handler))
     }
 
-    /// Maps an MCP resource read request to a specific function
+    /// Registers the handler that answers `resources/list`.
+    ///
+    /// It replaces the built-in one, which lists the resources added with
+    /// [`add_resource`](Self::add_resource) ten to a page; those are then no longer listed unless
+    /// the handler returns them. The handler may return anything that converts into a
+    /// [`ListResourcesResult`], such as an array or a `Vec` of [`Resource`].
     ///
     /// # Example
     /// ```no_run
@@ -1479,7 +1572,11 @@ requests read before stdin closed to be answered, are bounded by
         self
     }
 
-    /// Maps a completion request
+    /// Registers the handler that answers `completion/complete`.
+    ///
+    /// Without one, every completion request is answered with an empty list. The handler may
+    /// return anything that converts into a [`CompleteResult`], such as an array or a `Vec` of
+    /// strings.
     ///
     /// # Example
     /// ```no_run

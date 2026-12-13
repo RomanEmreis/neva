@@ -33,11 +33,13 @@ use super::routes;
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// use neva::transport::http::server::volga::VolgaEngine;
+/// ```no_run
+/// use neva::App;
+/// use neva::transport::{HttpServer, http::VolgaEngine};
 ///
-/// let engine = VolgaEngine::default();
-/// // wired into `HttpServer` by Task 13 -- engines never run standalone.
+/// // `HttpServer::new` uses it already; an engine never runs on its own.
+/// let server = HttpServer::from_engine("127.0.0.1:3000", VolgaEngine::default());
+/// let app = App::new().with_options(|opt| opt.set_http(server));
 /// ```
 #[derive(Default)]
 pub struct VolgaEngine {

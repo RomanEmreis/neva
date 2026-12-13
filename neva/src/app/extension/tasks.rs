@@ -5,15 +5,12 @@ use crate::app::App;
 
 /// The built-in Tasks extension (`io.modelcontextprotocol/tasks`).
 ///
-/// First consumer of [`Extension`]. It is normally configured through the
-/// `with_tasks` thin wrapper
-/// ([`McpOptions::with_tasks`](crate::app::options::McpOptions::with_tasks)),
-/// which keeps the existing ergonomics, but it can also be registered directly
-/// via [`App::with_extension`].
+/// [`McpOptions::with_tasks`](crate::app::options::McpOptions::with_tasks) registers it; it
+/// can also be registered directly with [`App::with_extension`].
 ///
 /// # Example
 ///
-/// ```rust,ignore
+/// ```no_run
 /// use neva::App;
 /// use neva::app::extension::TasksExtension;
 /// use neva::types::ServerTasksCapability;
@@ -30,7 +27,17 @@ impl TasksExtension {
     /// The reverse-DNS id of the Tasks extension.
     pub const ID: &'static str = crate::types::task::TASKS_EXTENSION_ID;
 
-    /// Creates a new Tasks extension advertising `capability`.
+    /// Creates the extension, advertising `capability`.
+    ///
+    /// # Example
+    /// ```no_run
+    /// use neva::App;
+    /// use neva::app::extension::TasksExtension;
+    /// use neva::types::ServerTasksCapability;
+    ///
+    /// let app = App::new()
+    ///     .with_extension(TasksExtension::new(ServerTasksCapability::default()));
+    /// ```
     pub fn new(capability: crate::types::ServerTasksCapability) -> Self {
         Self { capability }
     }
