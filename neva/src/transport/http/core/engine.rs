@@ -193,7 +193,7 @@ pub trait HttpEngine: Send + Sync + 'static {
 /// `pub(crate)` dyn-compatible bridge: lets `TransportProto::HttpServer`
 /// store any `HttpServer<C, E>` behind a single trait object without
 /// becoming generic itself. Engines never see this trait -- it lives at
-/// the `HttpServer` ⇄ `TransportProto` seam.
+/// the `HttpServer` <-> `TransportProto` seam.
 pub(crate) trait HttpTransport: Send + Sync + 'static {
     /// Starts the engine and returns the token that, when cancelled, shuts
     /// it down, together with the signal its writers raise once drained.

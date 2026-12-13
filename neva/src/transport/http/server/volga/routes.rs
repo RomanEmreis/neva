@@ -2,7 +2,7 @@
 //! `volga::HttpRequest` into the engine-agnostic helpers in
 //! [`crate::transport::http::core::handlers`].
 //!
-//! Conversion (`HttpRequest` ↔ neutral, neutral response ↔
+//! Conversion (`HttpRequest` <-> neutral, neutral response <->
 //! `HttpResult`) lives on [`super::engine::VolgaEngine`] via
 //! [`HttpEngine::adapt_request`] / [`HttpEngine::adapt_response`]; these
 //! routes call those methods so the seam matches every other engine.

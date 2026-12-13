@@ -497,7 +497,7 @@ impl Clone for HttpSender {
 }
 
 impl HttpSender {
-    /// Creates a new stdio transport sender
+    /// Creates the HTTP transport sender and the receiving end of its channel
     pub(crate) fn new() -> Self {
         let (tx, rx) = mpsc::channel(100);
         Self { tx, rx: Some(rx) }
@@ -505,7 +505,7 @@ impl HttpSender {
 }
 
 impl HttpReceiver {
-    /// Creates a new stdio transport receiver
+    /// Creates the HTTP transport receiver and the sending end of its channel
     pub(crate) fn new() -> Self {
         let (tx, rx) = mpsc::channel(100);
         Self { tx, rx }

@@ -271,7 +271,6 @@ where
             unreachable!()
         };
         Box::pin(async move {
-            //let mut iter = params.args.into_iter().flatten().next();
             let args = Args::try_from(params)?;
             self.func.call(args).await.try_into().map_err(Into::into)
         })

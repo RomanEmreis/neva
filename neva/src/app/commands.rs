@@ -32,7 +32,7 @@ impl App {
 
     /// Completion request handler
     pub(super) async fn completion() -> CompleteResult {
-        // return default as its non-optional capability so far
+        // Answers when no handler is registered with `App::map_completion`.
         CompleteResult::default()
     }
 
