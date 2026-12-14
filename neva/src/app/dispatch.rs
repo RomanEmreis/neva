@@ -14,6 +14,8 @@
 use super::*;
 use crate::middleware::ReplyClaim;
 use crate::types::RequestId;
+#[cfg(all(feature = "tracing", not(feature = "legacy-spec")))]
+use crate::types::notification::sink::TransportSink;
 use futures_util::FutureExt;
 use tokio_util::sync::CancellationToken;
 
@@ -25,10 +27,29 @@ impl App {
         // 2026-07-28: the request-scoped logging level rides on the originating
         // request's `_meta`. Stamp it onto the span so the notification layer
         // can decide which `notifications/message` to deliver for this request.
+        //
+        // The span also carries the key of the sink the layer routes to. Over
+        // HTTP that is the `POST`'s session id, whose sink the transport
+        // registered. A request with no session id (stdio) gets a sink on the
+        // transport's own queue here, held until the whole pipeline is done.
         #[cfg(not(feature = "legacy-spec"))]
-        let span = {
-            let log_level = ctx.request().and_then(Request::log_level);
-            create_tracing_span(ctx.session_id().cloned(), log_level)
+        let (span, _sink) = {
+            let request = ctx.request();
+            let log_level = request.and_then(Request::log_level);
+            let sink = match ctx.session_id() {
+                Some(_) => None,
+                None => request
+                    .filter(|req| req.asks_for_notifications())
+                    .and_then(|_| ctx.runtime.sender().outbound_queue())
+                    .map(TransportSink::register),
+            };
+
+            let key = ctx
+                .session_id()
+                .copied()
+                .or(sink.as_ref().map(TransportSink::id));
+
+            (create_tracing_span(key, log_level), sink)
         };
 
         next(ctx).instrument(span).await
@@ -705,8 +726,9 @@ fn create_tracing_span(session_id: Option<uuid::Uuid>) -> tracing::Span {
     }
 }
 
-/// Builds the per-request tracing span, carrying the session id and (2026-07-28) the
-/// request-scoped logging level as span fields the notification layer reads.
+/// Builds the per-request tracing span, carrying the key of the request's
+/// notification sink (over HTTP, the session id) and the request-scoped
+/// logging level as span fields the notification layer reads.
 ///
 /// The span is created at `ERROR` -- the highest level -- so it is not itself
 /// filtered out. It carries no message: it exists only to route and filter the
@@ -1091,6 +1113,130 @@ mod tests {
             second.tracked[0].1.is_cancelled(),
             "the second request must still be tracked"
         );
+    }
+
+    /// What a stdio transport is given to write for `msg`, in order: `msg` is
+    /// run through an app whose `report` tool reports progress and logs, with
+    /// the notification layer as the subscriber.
+    #[cfg(all(feature = "tracing", not(feature = "legacy-spec")))]
+    async fn written_over_stdio(msg: crate::types::Message) -> Vec<serde_json::Value> {
+        use crate::app::App;
+        use crate::transport::{TransportProtoSender, stdio::StdIoSender};
+        use crate::types::Message;
+        use tracing_subscriber::prelude::*;
+
+        let mut app = App::new();
+        app.map_tool("report", || async {
+            tracing::info!(target: "progress", token = "t", value = 1, total = 2);
+            tracing::warn!(logger = "tool", "halfway");
+            tracing::info!(target: "progress", token = "t", value = 2, total = 2);
+            "done"
+        });
+        app.prepare();
+        app.compose_pipeline();
+        let (sender, mut queue) = StdIoSender::unwritten();
+        let runtime = app.build_runtime(TransportProtoSender::Stdio(sender));
+
+        let subscriber =
+            tracing_subscriber::registry().with(crate::types::notification::fmt::layer());
+        let _default = tracing::subscriber::set_default(subscriber);
+        match msg {
+            Message::Batch(batch) => App::execute_batch(batch, runtime).await,
+            msg => App::execute(msg, runtime).await,
+        }
+
+        let mut written = Vec::new();
+        while let Ok(msg) = queue.try_recv() {
+            written.push(serde_json::to_value(&msg).expect("a message serializes"));
+        }
+        written
+    }
+
+    /// A stdio `tools/call` of `report`, with the `_meta` MCP 2026-07-28
+    /// requires and `asks` on top of it.
+    #[cfg(all(feature = "tracing", not(feature = "legacy-spec")))]
+    fn report(asks: serde_json::Value) -> crate::types::Request {
+        use crate::types::{Request, RequestId};
+
+        let mut meta = serde_json::json!({
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+        });
+        if let (Some(meta), Some(asks)) = (meta.as_object_mut(), asks.as_object()) {
+            meta.extend(asks.clone());
+        }
+        let params = serde_json::json!({ "name": "report", "arguments": {}, "_meta": meta });
+        Request::new(Some(RequestId::Number(1)), "tools/call", Some(params))
+    }
+
+    /// The methods of `written`, with `response` for anything that has none.
+    #[cfg(all(feature = "tracing", not(feature = "legacy-spec")))]
+    fn methods(written: &[serde_json::Value]) -> Vec<&str> {
+        written
+            .iter()
+            .map(|msg| msg["method"].as_str().unwrap_or("response"))
+            .collect()
+    }
+
+    /// #181: over stdio the notifications a request asked for go through the
+    /// transport, on the queue its response goes on, and ahead of it.
+    #[cfg(all(feature = "tracing", not(feature = "legacy-spec")))]
+    #[tokio::test]
+    async fn a_stdio_request_writes_its_notifications_ahead_of_its_response() {
+        let asks = serde_json::json!({
+            "progressToken": "t",
+            "io.modelcontextprotocol/logLevel": "info"
+        });
+        let written = written_over_stdio(report(asks).into()).await;
+
+        assert_eq!(
+            methods(&written),
+            [
+                "notifications/progress",
+                "notifications/message",
+                "notifications/progress",
+                "response"
+            ],
+            "got: {written:?}"
+        );
+        assert_eq!(written[0]["params"]["progress"], 1.0);
+        assert_eq!(written[1]["params"]["data"]["message"], "halfway");
+        assert_eq!(written[3]["id"], 1);
+    }
+
+    /// Without `logLevel` or a `progressToken` the request gets no sink, and
+    /// only its response is written.
+    #[cfg(all(feature = "tracing", not(feature = "legacy-spec")))]
+    #[tokio::test]
+    async fn a_stdio_request_that_asks_for_nothing_is_sent_only_its_response() {
+        let written = written_over_stdio(report(serde_json::json!({})).into()).await;
+
+        assert_eq!(methods(&written), ["response"], "got: {written:?}");
+    }
+
+    /// A batch's sender collects the responses and stands for the transport
+    /// behind it, so the notifications reach the stdio queue ahead of the
+    /// batch reply.
+    #[cfg(all(feature = "tracing", not(feature = "legacy-spec")))]
+    #[tokio::test]
+    async fn a_batched_stdio_request_writes_its_notifications_ahead_of_the_batch() {
+        use crate::types::{Message, MessageBatch, MessageEnvelope};
+
+        let asks = serde_json::json!({ "progressToken": "t" });
+        let batch = MessageBatch::new(vec![MessageEnvelope::Request(report(asks))])
+            .expect("non-empty batch");
+        let written = written_over_stdio(Message::Batch(batch)).await;
+
+        assert_eq!(
+            methods(&written),
+            [
+                "notifications/progress",
+                "notifications/progress",
+                "response"
+            ],
+            "got: {written:?}"
+        );
+        assert!(written[2].is_array(), "the batch reply, got: {written:?}");
     }
 
     /// The request span carries the routing and filtering context for every

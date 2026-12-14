@@ -14,9 +14,15 @@ use crate::types::notification::{LogMessage, LoggingLevel, Notification};
 
 /// A formatter that formats tracing events into MCP notification logs
 ///
-/// This is the stdio emission path: each event is written to stdout as a
-/// JSON-RPC `notifications/message` (or `notifications/progress`), interleaved
-/// with the transport's other traffic.
+/// Each event is written to the `fmt` layer's writer, stdout by default, as a
+/// JSON-RPC `notifications/message` (or `notifications/progress`). That writer
+/// is not the transport's: on a stdio server the two write stdout without
+/// knowing of each other, and the notifications never reach a peer connected
+/// some other way, such as a `neva::testing` client.
+///
+/// Under MCP 2026-07-28,
+/// [`notification::fmt::layer()`](super::fmt::layer) sends them through the
+/// transport instead. Under `legacy-spec` this formatter is the stdio path.
 ///
 /// # MCP 2026-07-28
 ///

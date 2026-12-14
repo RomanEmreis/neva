@@ -194,6 +194,22 @@ impl TransportProto {
     }
 }
 
+impl TransportProtoSender {
+    /// The queue this transport writes out, when it is one stream for every
+    /// request: stdio's. `None` for a transport that gives each request a
+    /// stream of its own (HTTP), and for one with no peer to write to.
+    ///
+    /// A batch's sender answers for the transport behind it.
+    #[cfg(all(feature = "server", feature = "tracing", not(feature = "legacy-spec")))]
+    pub(crate) fn outbound_queue(&self) -> Option<tokio::sync::mpsc::Sender<Message>> {
+        match self {
+            TransportProtoSender::Stdio(stdio) => Some(stdio.queue()),
+            TransportProtoSender::BatchCollect { real_sender, .. } => real_sender.outbound_queue(),
+            _ => None,
+        }
+    }
+}
+
 impl Sender for TransportProtoSender {
     #[inline]
     async fn send(&self, resp: Message) -> Result<(), Error> {

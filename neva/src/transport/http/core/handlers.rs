@@ -773,17 +773,7 @@ fn is_listen(req: &crate::types::Request) -> bool {
 /// carrying `logLevel` or `progressToken` in `_meta`.
 #[cfg(not(feature = "legacy-spec"))]
 fn request_opts_in(req: &crate::types::Request) -> bool {
-    if is_listen(req) {
-        return true;
-    }
-    req.params
-        .as_ref()
-        .and_then(|p| p.get("_meta"))
-        .and_then(|m| m.as_object())
-        .is_some_and(|meta| {
-            meta.contains_key("io.modelcontextprotocol/logLevel")
-                || meta.contains_key("progressToken")
-        })
+    is_listen(req) || req.asks_for_notifications()
 }
 
 /// Builds the request-scoped SSE body: notifications flow as they arrive

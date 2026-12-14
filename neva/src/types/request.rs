@@ -530,6 +530,24 @@ impl Request {
         self.meta_field("io.modelcontextprotocol/logLevel")
     }
 
+    /// Whether this request asks for request-scoped notifications: it carries
+    /// `io.modelcontextprotocol/logLevel` or a `progressToken` in `_meta`.
+    #[cfg(all(
+        feature = "server",
+        any(feature = "tracing", feature = "http-server"),
+        not(feature = "legacy-spec")
+    ))]
+    pub(crate) fn asks_for_notifications(&self) -> bool {
+        self.params
+            .as_ref()
+            .and_then(|p| p.get("_meta"))
+            .and_then(|m| m.as_object())
+            .is_some_and(|meta| {
+                meta.contains_key("io.modelcontextprotocol/logLevel")
+                    || meta.contains_key("progressToken")
+            })
+    }
+
     /// Merges `meta` into the request's `_meta`, creating the params/`_meta`
     /// objects when none exist. Symmetric counterpart to [`Self::meta`];
     /// existing (non-`_meta`) params keys are preserved, as are any `_meta`
