@@ -93,11 +93,13 @@
 //!   process picks up *all* the `#[tool]`, `#[prompt]` and `#[resource]`
 //!   functions linked into the test binary, not only the ones the test names.
 //!   Tests that need different sets belong in different test files.
-//! * **Not carried.** Request-scoped `notifications/message` and
-//!   `notifications/progress` come from the `tracing` layer, which on stdio
-//!   writes them to the process's own stdout rather than into the transport,
-//!   so they do not reach a [`TestClient`]. Subscriptions
-//!   (`subscriptions/listen`) do.
+//! * **Notifications.** Request-scoped `notifications/message` and
+//!   `notifications/progress` come from `tracing` events, and reach the
+//!   client when `neva::types::notification::fmt::layer()` (feature `tracing`)
+//!   is the subscriber where the server runs: the test's own thread under the
+//!   default `#[tokio::test]`, set with `tracing::subscriber::set_default`.
+//!   Under `legacy-spec` they do not reach it. Subscriptions
+//!   (`subscriptions/listen`) do, either way.
 //! * **Not tested.** Transport behaviour that is not stdio's: HTTP headers,
 //!   sessions, the dual-mode `initialize` fallback over HTTP, OAuth.
 

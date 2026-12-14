@@ -38,7 +38,10 @@ pub(crate) static LOG_REGISTRY: Lazy<MessageRegistry> = Lazy::new(MessageRegistr
 /// per-request sink registered by the POST handler (keyed by the per-`POST`
 /// session id the request span carries); the `POST` reply is then a
 /// `text/event-stream` carrying the notifications followed by the response.
-/// The same works over stdio, where notifications interleave on stdout.
+///
+/// Over stdio the sink is the transport's own outbound queue: notifications go
+/// out through the transport, ahead of the response, to whatever it is
+/// connected to -- the in-memory pipe of `neva::testing` included.
 ///
 /// # Example
 /// ```no_run
@@ -164,7 +167,8 @@ where
         // 2026-07-28: request-scoped notifications flow on the originating request's
         // `POST` response stream (there is no session SSE `GET`). Route to the
         // per-request sink registered by `handle_post` for this `POST` session
-        // id; fall through to the legacy session-SSE path otherwise.
+        // id, or over stdio by the dispatcher; fall through to the legacy
+        // session-SSE path otherwise.
         #[cfg(not(feature = "legacy-spec"))]
         if let Some(session_id) = notification.session_id
             && let Some(sink) = super::sink::REQUEST_NOTIFICATIONS.get(&session_id)

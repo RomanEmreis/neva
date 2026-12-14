@@ -11,8 +11,9 @@
 //! that request it emits events at or above that severity and suppresses the
 //! rest. With no requested level it emits none.
 //!
-//! Nothing about that needs wiring here: [`notification::NotificationFormatter`]
-//! resolves the request-scoped level on its own. The `tracing` filter below is
+//! Nothing about that needs wiring here: [`notification::fmt::layer`] resolves
+//! the request-scoped level on its own and sends the notifications through the
+//! stdio transport, ahead of the call's result. The `tracing` filter below is
 //! just the usual local verbosity knob.
 
 use neva::prelude::*;
@@ -30,7 +31,7 @@ async fn main() {
     // Configure logging
     tracing_subscriber::registry()
         .with(filter::LevelFilter::DEBUG) // Specify the default logging level
-        .with(tracing_subscriber::fmt::layer().event_format(notification::NotificationFormatter)) // Specify the MCP notification formatter
+        .with(notification::fmt::layer()) // Send events as MCP notifications
         .init();
 
     App::new()

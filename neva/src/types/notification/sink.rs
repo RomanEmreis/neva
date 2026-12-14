@@ -8,12 +8,18 @@
 //! drained into the response body -- keyed by the per-`POST` session id, which
 //! is minted fresh for each `POST` and carried on every message of that request.
 //!
+//! stdio has no body per request: one stream carries everything. There the sink
+//! of a request is the transport's own outbound queue, registered for the
+//! length of the request under a key of its own (see [`TransportSink`]).
+//!
 //! This module deliberately sits outside the `tracing`-gated
 //! [`fmt`](super::fmt) layer: subscriptions must work in a build without
 //! `tracing`, and the layer is only one of the sinks' writers.
 
 use crate::types::Message;
 use std::sync::LazyLock;
+#[cfg(all(feature = "server", feature = "tracing"))]
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::mpsc::{OwnedPermit, Sender};
 
 /// One registered sink: the `POST` body's writing end, plus the slot held for a
@@ -37,11 +43,12 @@ pub(crate) struct RequestSink {
     ack: Option<OwnedPermit<Message>>,
 }
 
-/// Live per-request notification sinks, keyed by the per-`POST` session id.
+/// Live per-request notification sinks, keyed by the per-`POST` session id, or
+/// over stdio by the key a [`TransportSink`] minted.
 ///
-/// Only the HTTP server registers sinks; the notification layer (which may run
+/// Only a server registers sinks; the notification layer (which may run
 /// client-side too) merely reads the map, so the writers below are gated on
-/// `http-server` while the map itself is not.
+/// the server features while the map itself is not.
 pub(crate) static REQUEST_NOTIFICATIONS: LazyLock<dashmap::DashMap<uuid::Uuid, RequestSink>> =
     LazyLock::new(dashmap::DashMap::new);
 
@@ -105,6 +112,79 @@ pub(crate) fn unregister(id: &uuid::Uuid) {
 #[cfg(feature = "http-server")]
 pub(crate) fn get(id: &uuid::Uuid) -> Option<Sender<Message>> {
     REQUEST_NOTIFICATIONS.get(id).map(|s| s.tx.clone())
+}
+
+/// A transport's outbound queue, registered as the sink of one request that
+/// has no stream of its own: one that came in over stdio.
+///
+/// The key is minted here and goes on the request span, the way a `POST`'s
+/// session id does over HTTP; it is not the request's session id, which stdio
+/// does not have. Dropping this unregisters it.
+///
+/// Nothing drains it: a notification put on it is on the transport's queue,
+/// which the writer drains. The tracing layer puts it there synchronously,
+/// from the task that emitted it, so it is queued ahead of the response that
+/// task sends later. A full queue drops the notification, as a full `POST`
+/// body does.
+#[derive(Debug)]
+#[cfg(all(feature = "server", feature = "tracing"))]
+pub(crate) struct TransportSink(uuid::Uuid);
+
+#[cfg(all(feature = "server", feature = "tracing"))]
+impl TransportSink {
+    /// Registers `queue` under a new key.
+    ///
+    /// The key is counted, not random: a random one costs a system call on
+    /// every request. It cannot match the session id of an HTTP sink, a
+    /// random (v4) UUID, whose version digit is never 0.
+    pub(crate) fn register(queue: Sender<Message>) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = uuid::Uuid::from_u64_pair(0, NEXT.fetch_add(1, Ordering::Relaxed));
+        REQUEST_NOTIFICATIONS.insert(
+            id,
+            RequestSink {
+                tx: queue,
+                ack: None,
+            },
+        );
+        Self(id)
+    }
+
+    /// The key the request span carries.
+    #[inline]
+    pub(crate) fn id(&self) -> uuid::Uuid {
+        self.0
+    }
+}
+
+#[cfg(all(feature = "server", feature = "tracing"))]
+impl Drop for TransportSink {
+    fn drop(&mut self) {
+        REQUEST_NOTIFICATIONS.remove(&self.0);
+    }
+}
+
+#[cfg(all(test, feature = "server", feature = "tracing"))]
+mod transport_sink_tests {
+    use super::*;
+    use crate::types::notification::Notification;
+
+    #[test]
+    fn a_transport_sink_routes_to_its_queue_until_dropped() {
+        let (queue, mut rx) = tokio::sync::mpsc::channel(4);
+        let sink = TransportSink::register(queue);
+        let id = sink.id();
+
+        REQUEST_NOTIFICATIONS
+            .get(&id)
+            .expect("registered under its key")
+            .try_send(Message::Notification(Notification::new("test", None)))
+            .expect("the queue has room");
+        assert!(rx.try_recv().is_ok(), "the notification is on the queue");
+
+        drop(sink);
+        assert!(REQUEST_NOTIFICATIONS.get(&id).is_none());
+    }
 }
 
 #[cfg(all(test, feature = "http-server"))]

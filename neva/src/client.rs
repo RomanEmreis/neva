@@ -367,13 +367,16 @@ impl Client {
             .await
     }
 
+    /// Writes log messages, stderr output and progress to `tracing`, for each
+    /// of them nothing was subscribed to before `connect`.
     #[cfg(feature = "tracing")]
     fn register_tracing_notification_handlers(&mut self) {
         use crate::types::notification::commands::*;
 
-        self.subscribe(MESSAGE, Self::default_notification_handler);
-        self.subscribe(STDERR, Self::default_notification_handler);
-        self.subscribe(PROGRESS, Self::default_notification_handler);
+        let handlers = self.options.notification_handler.get_or_insert_default();
+        for method in [MESSAGE, STDERR, PROGRESS] {
+            handlers.subscribe_default(method, Self::default_notification_handler);
+        }
     }
 
     #[cfg(feature = "tracing")]
@@ -609,6 +612,35 @@ mod tests {
         #[cfg(feature = "legacy-spec")]
         sendable(client.ping());
         sendable(client.batch().list_tools().send());
+    }
+
+    /// `connect` puts its `tracing` handlers only where nothing is subscribed:
+    /// a handler registered before it is the one called.
+    #[cfg(feature = "tracing")]
+    #[tokio::test]
+    async fn a_handler_subscribed_before_connect_outlives_the_tracing_defaults() {
+        use crate::types::notification::commands::PROGRESS;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut client = Client::new();
+        let counted = calls.clone();
+        client.subscribe(PROGRESS, move |_| {
+            let counted = counted.clone();
+            async move {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+
+        client.register_tracing_notification_handlers();
+
+        let handlers = client
+            .options
+            .notification_handler
+            .clone()
+            .expect("subscribed to");
+        handlers.notify(Notification::new(PROGRESS, None)).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

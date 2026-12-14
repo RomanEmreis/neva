@@ -107,6 +107,29 @@ impl StdIoSender {
         Self { tx, rx: Some(rx) }
     }
 
+    /// The queue the writer takes its messages from.
+    ///
+    /// A message put on it goes out behind whatever is queued already, and
+    /// ahead of anything queued after it.
+    #[inline]
+    #[cfg(all(feature = "server", feature = "tracing", not(feature = "legacy-spec")))]
+    pub(crate) fn queue(&self) -> Sender<Message> {
+        self.tx.clone()
+    }
+
+    /// A sender with no writer, and the receiving end of its queue for the
+    /// test to read what would have been written.
+    #[cfg(all(
+        test,
+        feature = "server",
+        feature = "tracing",
+        not(feature = "legacy-spec")
+    ))]
+    pub(crate) fn unwritten() -> (Self, Receiver<Message>) {
+        let (tx, rx) = mpsc::channel(100);
+        (Self { tx, rx: None }, rx)
+    }
+
     /// Starts a task that writes the queued messages to `writer`, one line of
     /// JSON each.
     ///

@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the requests it had read are answered, within the shutdown drain budget (#179).
 * The signal watcher of an `App::run` whose transport failed kept running; it
   now stops when `run` returns (#178).
+* Under 2026-07-28, `notification::fmt::layer()` sent no request-scoped
+  `notifications/message` or `notifications/progress` over stdio. They now go
+  through the stdio transport, ahead of the response, and reach a `TestClient`
+  (#181).
+* With `tracing`, `Client::connect` replaced handlers subscribed before it for
+  `notifications/message`, `notifications/stderr` and `notifications/progress`.
+* With `tracing`, `Notification::write` wrote each `notifications/progress` as an
+  error about a missing `level`; it now writes a debug event with the progress.
 
 ### Security
 * Resolved RUSTSEC-2026-0650 (a stack overflow parsing `serde_json::Value`

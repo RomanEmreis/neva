@@ -62,7 +62,7 @@ async fn specific_middleware(ctx: MwContext, next: Next) -> Response {
 async fn main() {
     tracing_subscriber::registry()
         .with(filter::LevelFilter::DEBUG)
-        .with(tracing_subscriber::fmt::layer().event_format(notification::NotificationFormatter))
+        .with(notification::fmt::layer())
         .init();
 
     App::new()
