@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `notifications/message` or `notifications/progress` over stdio. They now go
   through the stdio transport, ahead of the response, and reach a `TestClient`
   (#181).
+* With `tracing`, `Client::connect` replaced handlers subscribed before it for
+  `notifications/message`, `notifications/stderr` and `notifications/progress`.
+* With `tracing`, `Notification::write` wrote each `notifications/progress` as an
+  error about a missing `level`; it now writes a debug event with the progress.
 
 ### Security
 * Resolved RUSTSEC-2026-0650 (a stack overflow parsing `serde_json::Value`

@@ -30,16 +30,26 @@ impl NotificationsHandler {
         F: Fn(Notification) -> R + Clone + Send + Sync + 'static,
         R: Future<Output = ()> + Send,
     {
-        let handler: NotificationsHandlerFunc = Arc::new(move |params| {
-            let handler = handler.clone();
-            Box::pin(async move {
-                handler(params).await;
-            })
-        });
         self.handlers
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(event.into(), handler);
+            .insert(event.into(), boxed(handler));
+    }
+
+    /// Subscribes to the `event` with the `handler`, unless something is
+    /// subscribed to it already.
+    #[cfg(feature = "tracing")]
+    pub(super) fn subscribe_default<E, F, R>(&self, event: E, handler: F)
+    where
+        E: Into<String>,
+        F: Fn(Notification) -> R + Clone + Send + Sync + 'static,
+        R: Future<Output = ()> + Send,
+    {
+        self.handlers
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(event.into())
+            .or_insert_with(|| boxed(handler));
     }
 
     /// Unsubscribes from the `event`
@@ -62,6 +72,20 @@ impl NotificationsHandler {
             handler(notification).await;
         }
     }
+}
+
+/// `handler` as the map holds it.
+fn boxed<F, R>(handler: F) -> NotificationsHandlerFunc
+where
+    F: Fn(Notification) -> R + Clone + Send + Sync + 'static,
+    R: Future<Output = ()> + Send,
+{
+    Arc::new(move |params| {
+        let handler = handler.clone();
+        Box::pin(async move {
+            handler(params).await;
+        })
+    })
 }
 
 #[cfg(test)]
@@ -101,6 +125,38 @@ mod tests {
             .notify(notification("notifications/tools/list_changed"))
             .await;
         assert_eq!(calls.load(Ordering::SeqCst), 1, "unsubscribed");
+    }
+
+    /// A default fills a method nothing is subscribed to, and leaves alone
+    /// one that has a handler.
+    #[tokio::test]
+    #[cfg(feature = "tracing")]
+    async fn a_default_does_not_replace_a_handler() {
+        let handler = NotificationsHandler::default();
+        let mine = Arc::new(AtomicUsize::new(0));
+        let defaults = Arc::new(AtomicUsize::new(0));
+        let counting = |calls: &Arc<AtomicUsize>| {
+            let calls = calls.clone();
+            move |_| {
+                let calls = calls.clone();
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        };
+
+        handler.subscribe("notifications/progress", counting(&mine));
+        handler.subscribe_default("notifications/progress", counting(&defaults));
+        handler.subscribe_default("notifications/message", counting(&defaults));
+
+        handler.notify(notification("notifications/progress")).await;
+        handler.notify(notification("notifications/message")).await;
+        assert_eq!(mine.load(Ordering::SeqCst), 1, "the handler is kept");
+        assert_eq!(
+            defaults.load(Ordering::SeqCst),
+            1,
+            "only the method without one gets the default"
+        );
     }
 
     /// The case from #139, through the public API.

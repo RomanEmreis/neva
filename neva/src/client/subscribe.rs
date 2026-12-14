@@ -209,6 +209,10 @@ impl Client {
     /// Unlike the `on_*` helpers it checks no capability, and it may be called before
     /// [`connect`](Client::connect).
     ///
+    /// With the `tracing` feature, `connect` writes `notifications/message`,
+    /// `notifications/stderr` and `notifications/progress` to `tracing`, each
+    /// unless a handler was registered for it first.
+    ///
     /// # Example
     /// ```no_run
     /// use neva::Client;

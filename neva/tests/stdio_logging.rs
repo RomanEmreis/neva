@@ -28,13 +28,10 @@ async fn a_tools_progress_and_log_messages_reach_the_client() {
     });
 
     #[allow(deprecated, reason = "request-scoped logging is what this tests")]
-    let client = Client::new().with_options(|opt| opt.with_log_level(LoggingLevel::Info));
-    let mut client = TestClient::connect_with(app, client)
-        .await
-        .expect("connect");
+    let mut client = Client::new().with_options(|opt| opt.with_log_level(LoggingLevel::Info));
 
-    // After `connect`: with `tracing` on, `connect` puts handlers of its own
-    // on these two methods, in place of any subscribed before it.
+    // Before `connect`, whose own `tracing` handlers for these two methods
+    // must not replace them.
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Notification>();
     for method in ["notifications/progress", "notifications/message"] {
         let tx = tx.clone();
@@ -45,6 +42,10 @@ async fn a_tools_progress_and_log_messages_reach_the_client() {
             }
         });
     }
+
+    let client = TestClient::connect_with(app, client)
+        .await
+        .expect("connect");
 
     let resp = client.tools().call("report", ()).await.expect("tools/call");
     assert_eq!(

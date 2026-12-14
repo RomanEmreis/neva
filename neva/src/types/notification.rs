@@ -151,21 +151,32 @@ impl Notification {
         }
     }
 
-    /// Writes the [`Notification`]
+    /// Writes the [`Notification`] to `tracing`: a log message at its own
+    /// level, stderr output as an error, progress as a debug event.
+    ///
+    /// # Examples
+    /// ```
+    /// use neva::types::notification::Notification;
+    ///
+    /// let progress = Notification::new(
+    ///     "notifications/progress",
+    ///     Some(serde_json::json!({ "progressToken": 1, "progress": 50, "total": 100 })),
+    /// );
+    /// progress.write();
+    /// ```
     #[inline]
     #[cfg(feature = "tracing")]
     pub fn write(self) {
-        let is_stderr = self.is_stderr();
         let Some(params) = self.params else {
             return;
         };
-        if is_stderr {
-            Self::write_err_internal(params);
-        } else {
-            match serde_json::from_value::<LogMessage>(params) {
+        match self.method.as_str() {
+            commands::STDERR => Self::write_err_internal(params),
+            commands::PROGRESS => Self::write_progress(params),
+            _ => match serde_json::from_value::<LogMessage>(params) {
                 Ok(log) => log.write(),
                 Err(err) => tracing::error!(logger = "neva", "{}", err),
-            }
+            },
         }
     }
 
@@ -195,6 +206,19 @@ impl Notification {
         let err = params.get("content").unwrap_or(&params);
         tracing::error!("{}", err);
     }
+
+    #[cfg(feature = "tracing")]
+    fn write_progress(params: serde_json::Value) {
+        match serde_json::from_value::<ProgressNotification>(params) {
+            Ok(progress) => tracing::debug!(
+                progress_token = %progress.progress_token,
+                progress = progress.progress,
+                total = progress.total,
+                "progress"
+            ),
+            Err(err) => tracing::error!(logger = "neva", "{}", err),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -212,5 +236,77 @@ mod tests {
         let params_json = serde_json::to_string(&notification.params.unwrap()).unwrap();
 
         assert_eq!(params_json, r#"{"param":"value"}"#);
+    }
+
+    /// The events `emit` raises, each as its level and its fields.
+    #[cfg(feature = "tracing")]
+    fn events(emit: impl FnOnce()) -> Vec<(tracing::Level, String)> {
+        use std::sync::{Arc, Mutex};
+        use tracing_subscriber::prelude::*;
+
+        struct Fields(String);
+
+        impl tracing::field::Visit for Fields {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.0.push_str(&format!("{}={value:?} ", field.name()));
+            }
+        }
+
+        struct Events(Arc<Mutex<Vec<(tracing::Level, String)>>>);
+
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Events {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                let mut fields = Fields(String::new());
+                event.record(&mut fields);
+                self.0
+                    .lock()
+                    .expect("not poisoned")
+                    .push((*event.metadata().level(), fields.0));
+            }
+        }
+
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry().with(Events(out.clone()));
+        tracing::subscriber::with_default(subscriber, emit);
+        out.lock().expect("not poisoned").clone()
+    }
+
+    /// A progress notification was read as a log message, and every one was
+    /// written as an error about its missing `level`.
+    #[test]
+    #[cfg(feature = "tracing")]
+    fn a_progress_notification_is_written_as_progress() {
+        let progress = Notification::new(
+            commands::PROGRESS,
+            Some(json!({ "progressToken": "t", "progress": 50, "total": 100 })),
+        );
+
+        let written = events(|| progress.write());
+
+        assert_eq!(written.len(), 1, "got: {written:?}");
+        let (level, fields) = &written[0];
+        assert_eq!(*level, tracing::Level::DEBUG, "got: {fields}");
+        for field in ["progress_token=t", "progress=50.0", "total=100.0"] {
+            assert!(fields.contains(field), "{field} missing from: {fields}");
+        }
+    }
+
+    /// A log message is still written at its own level.
+    #[test]
+    #[cfg(feature = "tracing")]
+    fn a_log_message_is_written_at_its_level() {
+        let message = Notification::new(
+            commands::MESSAGE,
+            Some(json!({ "level": "warning", "data": "careful" })),
+        );
+
+        let written = events(|| message.write());
+
+        assert_eq!(written.len(), 1, "got: {written:?}");
+        assert_eq!(written[0].0, tracing::Level::WARN);
     }
 }
